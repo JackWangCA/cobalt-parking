@@ -83,10 +83,27 @@ class Cli(unittest.TestCase):
         self.assertEqual(self.run_cli("setup", "--port", str(other))[0], 0)
         self.assertEqual(list(self.cfg()["TCP"]), [str(other)])
 
-    def test_public_address_is_an_error(self):
-        self.run_cli("setup")
-        self.save({**self.cfg(), "AllowFunnel": {f"pi.example.ts.net:{self.port}": True}})
-        self.assertIn("public internet", self.run_cli("setup")[0])
+    def test_funnel_is_kept_until_private(self):
+        self.save(SMS)
+        public = lambda: cli.is_public(self.cfg(), self.port)
+        with mock.patch.object(cli, "FUNNEL_PORTS", (self.port,)):
+            self.assertEqual(self.run_cli("setup")[0], 0)
+            self.assertFalse(public())
+            for args in [("setup", "--funnel"), ("setup",)]:
+                code, out = self.run_cli(*args)
+                self.assertEqual(code, 0)
+                self.assertIn("doesn't need Tailscale", out)
+                self.assertTrue(public())
+            self.assertIn("public internet", self.run_cli("status")[1])
+            self.assertEqual(self.run_cli("setup", "--private")[0], 0)
+            self.assertFalse(public())
+            self.run_cli("setup", "--funnel")
+            self.run_cli("off")
+        self.assertEqual(self.cfg(), SMS)
+
+    def test_funnel_refuses_unsupported_port(self):
+        self.assertIn("Funnel only works", self.run_cli("setup", "--funnel", "--port", "8444")[0])
+        self.assertFalse(os.path.exists(self.state))
 
     def test_bad_checks_fail(self):
         for bad in [lambda *a: (200, "text/plain"), lambda *a: (404, "text/javascript"), OSError("no route")]:

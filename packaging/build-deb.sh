@@ -17,9 +17,9 @@ Depends: python3 (>= 3.9), ca-certificates, curl
 Section: web
 Priority: optional
 Homepage: https://github.com/JackWangCA/cobalt-parking
-Description: Cobalt parking web app, served privately over Tailscale
+Description: Cobalt parking web app, served over Tailscale
  A static phone app for registering EV and guest parking. The
- cobalt-parking command serves it over HTTPS on your tailnet.
+ cobalt-parking command serves it over HTTPS with Tailscale.
 CONTROL
 find "$ROOT" -type d -exec chmod 755 {} +
 mkdir -p dist

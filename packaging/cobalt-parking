@@ -1,9 +1,10 @@
 #!/usr/bin/python3 -I
-"""Serve the Cobalt parking app privately on your Tailscale network."""
+"""Serve the Cobalt parking app over HTTPS with Tailscale, privately or on the internet (Funnel)."""
 import argparse, json, os, shutil, socket, ssl, subprocess, sys, tempfile, urllib.request
 
 APP = "/usr/share/cobalt-parking"
 PORT = 8443  # its own port: 443 may belong to another service, possibly a public (Funnel) one
+FUNNEL_PORTS = (443, 8443, 10000)  # the only ones Tailscale allows
 DEB = "https://github.com/JackWangCA/cobalt-parking/releases/latest/download/cobalt-parking.deb"
 CHECKS = ["/", "/sw.js", "/manifest.webmanifest", "/fonts/figtree.woff2", "/icons/icon-192.png"]
 
@@ -106,24 +107,31 @@ def cmd_setup(a):
     cfg = ts_json("serve", "status")
     current = our_port(cfg)
     port = a.port or current or PORT
-    if port != current:
-        if not port_free(cfg, port):
-            sys.exit(f"Port {port} is already in use, so nothing was changed. "
-                     "Pick another:  sudo cobalt-parking setup --port 8444")
-        print("If a login.tailscale.com link appears, open it and approve HTTPS. Setup then continues.")
-        subprocess.run(["tailscale", "serve", "--bg", f"--https={port}", APP], check=True)
-        if current:
+    was_public = bool(current) and is_public(cfg, current)
+    public = was_public if a.funnel is None else a.funnel  # unless told, keep the current choice
+    if public and port not in FUNNEL_PORTS:
+        sys.exit(f"Funnel only works on ports 443, 8443 and 10000, not {port}. Nothing was changed.")
+    if port != current and not port_free(cfg, port):
+        sys.exit(f"Port {port} is already in use, so nothing was changed. "
+                 f"Pick another:  sudo cobalt-parking setup --port {10000 if public else 8444}")
+    if port != current or public != was_public:
+        print("If a login.tailscale.com link appears, open it and approve it. Setup then continues.")
+        subprocess.run(["tailscale", "funnel" if public else "serve", "--bg", f"--https={port}", APP], check=True)
+        if current and current != port:
             subprocess.run(["tailscale", "serve", f"--https={current}", "off"], check=True)
     cfg = ts_json("serve", "status")
     if our_port(cfg) != port:
         sys.exit("Tailscale didn't save the setting. See:  tailscale serve status")
-    if is_public(cfg, port):
-        sys.exit(f"Port {port} is open to the public internet through Tailscale Funnel. "
-                 f"Close it:  sudo tailscale funnel --https={port} off")
+    if is_public(cfg, port) != public:
+        sys.exit(f"Tailscale didn't turn Funnel {'on' if public else 'off'}. See:  tailscale funnel status")
     print("Checking the app (the first time can take a minute while the certificate is issued):")
     if not check(port):
         sys.exit("Some checks failed. Try again in a minute:  cobalt-parking status")
-    print("On your phone, with Tailscale on, open that address and add it to your home screen.")
+    if public:
+        print("It's on the public internet, so your phone doesn't need Tailscale. A new address can take\n"
+              "about 10 minutes to work. Open it on your phone and add it to your home screen.")
+    else:
+        print("On your phone, with Tailscale on, open that address and add it to your home screen.")
 
 
 def cmd_status(a):
@@ -132,8 +140,7 @@ def cmd_status(a):
     port = our_port(cfg)
     if not port:
         sys.exit("Not being served. Run:  sudo cobalt-parking setup")
-    if is_public(cfg, port):
-        print("WARNING: this address is open to the public internet (Tailscale Funnel).")
+    print("Access: " + ("public internet (Tailscale Funnel)" if is_public(cfg, port) else "your tailnet only"))
     sys.exit(0 if check(port) else 1)
 
 
@@ -160,8 +167,11 @@ def cmd_off(a):
 def main():
     p = argparse.ArgumentParser(prog="cobalt-parking", description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("setup", help="serve the app over HTTPS on your tailnet")
+    s = sub.add_parser("setup", help="serve the app over HTTPS")
     s.add_argument("--port", type=int, help=f"HTTPS port (default {PORT}; changing it later changes the app's address)")
+    mode = s.add_mutually_exclusive_group()
+    mode.add_argument("--funnel", action="store_true", default=None, help="open it to the internet, no Tailscale needed on the phone")
+    mode.add_argument("--private", dest="funnel", action="store_false", default=None, help="only devices on your tailnet (the first-time default)")
     s.set_defaults(run=cmd_setup)
     for name, run, text in [("status", cmd_status, "show the address and check that it works"),
                             ("update", cmd_update, "install the latest release"),

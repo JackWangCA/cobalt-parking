@@ -1,10 +1,10 @@
 # Cobalt parking
 
-`app/` is a finished static web app with no build step, server code, database or secret. `packaging/` turns it into a `.deb` that serves it over trusted HTTPS on the owner's Tailscale network. README.md has the install and release steps.
+`app/` is a finished static web app with no build step, server code, database or secret. `packaging/` turns it into a `.deb` that serves it over trusted HTTPS with Tailscale, on the owner's tailnet or publicly with Funnel. README.md has the install and release steps.
 
 ## Rules
 - Service workers need trusted HTTPS. Don't settle for plain HTTP or a self-signed certificate.
-- Keep it private: no `tailscale funnel`, no open router ports.
+- Private is the default. The owner chose Tailscale Funnel for their Pi (`setup --funnel`), so keep that working. Never open router ports.
 - The Pi may run other services through Tailscale. Never replace what is already on a port. The default is 8443 because 443 may be another service's, possibly a public one.
 - Keep the address the same. A new address counts as a new app, with empty saved details.
 - Do not test sign-in or registration. Registering creates a real parking permit.
