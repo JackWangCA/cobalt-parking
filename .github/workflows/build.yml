@@ -1,0 +1,55 @@
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tests/test_cli.py
+      - run: shellcheck install.sh packaging/build-deb.sh packaging/prerm
+      - run: packaging/build-deb.sh "$([ "$GITHUB_REF_TYPE" = tag ] && echo "${GITHUB_REF_NAME#v}" || echo "0.0.0+$GITHUB_RUN_NUMBER")"
+      - uses: actions/upload-artifact@v4
+        with: {name: deb, path: dist/cobalt-parking.deb}
+  install:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: {debian: [bookworm, trixie]}
+    container: debian:${{ matrix.debian }}
+    env: {FAKE_TS_STATE: /tmp/ts.json}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: deb}
+      - run: apt-get update && apt-get install -y ./cobalt-parking.deb
+      - name: Every app file is installed and readable by all
+        run: |
+          diff -r app /usr/share/cobalt-parking
+          test -z "$(find /usr/share/cobalt-parking ! -perm -o=r)"
+      - name: Setup serves the app, and removing the package stops it
+        run: |
+          install -m 755 tests/fake-tailscale /usr/local/bin/tailscale
+          cobalt-parking setup || true   # the stand-in can't answer the HTTPS checks
+          grep -q '"Path": "/usr/share/cobalt-parking"' /tmp/ts.json
+          apt-get install -y --reinstall ./cobalt-parking.deb
+          grep -q '"Path": "/usr/share/cobalt-parking"' /tmp/ts.json
+          apt-get remove -y cobalt-parking
+          ! grep -q cobalt-parking /tmp/ts.json
+          test ! -e /usr/share/cobalt-parking
+  release:
+    if: github.ref_type == 'tag'
+    needs: install
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: deb}
+      - run: gh release create "$GITHUB_REF_NAME" cobalt-parking.deb --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+        env: {GH_TOKEN: "${{ github.token }}"}

@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cobalt parking</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#dfe5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1b2036" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Parking">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<!-- Only the parking service can receive data from this page. 'self' covers the app's own icon, font and offline files. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src https://api.propertyboss.io; base-uri 'none'; form-action 'none'">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<style>
+@font-face{font-family:Figtree;src:url(fonts/figtree.woff2) format("woff2");font-weight:300 900;font-display:swap}
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#0f1322);--floor:light-dark(#dfe5f7,#1b2036);--card:light-dark(#f2f4fc,#1a2036);--ink:light-dark(#111735,#eef1ff);--dim:light-dark(#535b7c,#a9b2d6);
+--main:light-dark(#2340e8,#5f7bff);--on:light-dark(#fff,#0b1030);--line:light-dark(#d3daf0,#2c3454);--paint:light-dark(#fff,#4a5480);--sun:#ffcb2e;--bad:light-dark(#b3201a,#ff9d95);--badbg:light-dark(#fdebe9,#3d1a20);
+--spring:cubic-bezier(.2,1.25,.35,1);--ease:cubic-bezier(.2,.8,.2,1)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 Figtree,system-ui,-apple-system,"Segoe UI",sans-serif;overscroll-behavior:none}
+h1,h2,p{margin:0}h1{font-size:30px;line-height:1.1;font-weight:750;letter-spacing:-.02em}h2{font-size:19px;font-weight:700}
+button,input,select,textarea{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer;min-height:44px;padding:0 14px;border-radius:14px;font-weight:650;touch-action:manipulation;transition:transform .25s var(--spring),background .2s,color .2s,opacity .2s}
+button:active:not(:disabled){transform:scale(.96)}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+a{color:var(--main);font-weight:600}[hidden]{display:none!important}
+.dim{color:var(--dim);font-size:15px}.big{width:100%;min-height:58px;border-radius:18px;font-size:18px}
+.primary{background:var(--main);color:var(--on)}.soft{background:var(--card)}
+input:not([type=checkbox]),select{width:100%;min-height:52px;border:2px solid var(--line);border-radius:14px;background:var(--bg);padding:0 14px;transition:border-color .2s}
+input:focus,select:focus{border-color:var(--main);outline:0}
+
+/* frame */
+#app{max-width:480px;margin:auto;min-height:100%;padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+.tab{display:none}.tab.on{display:block;animation:come .42s var(--ease)}
+@keyframes come{from{opacity:0;transform:translateX(calc(var(--dir,1)*28px))}}
+.pad{padding:max(22px,calc(env(safe-area-inset-top) + 12px)) 20px 0}
+nav{position:fixed;z-index:5;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:8px 16px calc(8px + env(safe-area-inset-bottom))}
+nav div{position:relative;display:grid;grid-template-columns:repeat(3,1fr);max-width:440px;margin:auto}
+nav i{position:absolute;inset:0 auto 0 0;width:33.333%;background:var(--card);border-radius:16px;transform:translateX(calc(var(--at,0)*100%));transition:transform .45s var(--spring)}
+nav button{position:relative;display:grid;justify-items:center;gap:2px;padding:6px 0;font-size:13px;min-height:54px;color:var(--dim)}
+nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav [aria-current=page]{color:var(--main)}
+
+/* garage scene */
+.scene{position:relative;background:var(--floor);overflow:hidden}
+.scene svg{display:block;width:100%;height:auto}
+.top{position:absolute;z-index:2;left:20px;right:12px;top:max(14px,calc(env(safe-area-inset-top) + 6px));display:flex;align-items:center;justify-content:space-between}
+.top h1{font-size:22px}
+#refresh{width:44px;padding:0;background:var(--bg);display:grid;place-items:center;border-radius:50%}
+#refresh svg{width:21px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#refresh.spin{opacity:1}#refresh.spin svg{animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}
+.paint{stroke:var(--paint);stroke-width:5;stroke-linecap:round}.num{fill:var(--paint);font-weight:800;font-size:30px;text-anchor:middle}
+.car{transform:translateY(190px);transition:transform 1.5s cubic-bezier(.16,.84,.3,1)}
+.parked .car{transform:none}
+.cable{fill:none;stroke:var(--ink);stroke-width:4;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;transition:stroke-dashoffset .7s ease 1.2s}
+.parked.ev .cable{stroke-dashoffset:0}
+.flow{fill:none;stroke:var(--sun);stroke-width:4;stroke-linecap:round;stroke-dasharray:7 18;opacity:0;transition:opacity .4s ease 1.9s}
+.parked.ev .flow{opacity:1;animation:flow 1s linear infinite}@keyframes flow{to{stroke-dashoffset:-25}}
+.lamp{fill:var(--dim)}.parked.ev .lamp{fill:var(--sun);animation:lamp 1.8s ease-in-out infinite}@keyframes lamp{50%{opacity:.35}}
+
+/* home */
+#home{padding:18px 20px 0;display:grid;gap:22px}
+.live{background:var(--sun);color:#111735;border-radius:22px;padding:16px 18px;animation:pop .55s var(--spring)}
+@keyframes pop{from{opacity:0;transform:scale(.93) translateY(14px)}}
+.live strong{display:block;font-size:44px;line-height:1.05;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.live a{color:inherit;display:inline-block;padding:10px 0 0}
+.track{height:8px;border-radius:8px;background:#1117352e;overflow:hidden;margin:10px 0}.track i{display:block;height:100%;width:100%;background:#111735;transform-origin:left;transition:transform 1s linear}
+.row{display:flex;align-items:end;justify-content:space-between;gap:12px}
+#left-value{font-size:40px;line-height:1.05;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.cells{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0 8px}
+.cells span{height:30px;border-radius:9px;background:var(--card);overflow:hidden}
+.cells i{display:block;height:100%;background:var(--main);transform:scaleX(0);transform-origin:left;transition:transform .5s var(--ease)}
+.go{display:grid;gap:10px}
+.checking #left-value{animation:lamp 1s ease-in-out infinite}
+
+/* permits and details */
+#live{display:grid;gap:12px;margin:18px 0}.empty{text-align:center;padding:24px 16px;background:var(--card);border-radius:22px}
+details{border-top:1px solid var(--line);padding:6px 0}summary{min-height:48px;display:flex;align-items:center;justify-content:space-between;font-weight:650;cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
+summary::after{content:"+";font-size:24px;font-weight:400;transition:transform .3s var(--spring)}details[open] summary::after{transform:rotate(45deg)}
+details form,details>div{display:grid;gap:10px;padding-bottom:14px}
+textarea{width:100%;border:2px solid var(--line);border-radius:14px;padding:10px;background:var(--bg);font:13px/1.4 ui-monospace,monospace}
+#form{display:grid;gap:16px;margin:18px 0 26px}#form label>span,legend{display:block;font-weight:650;margin-bottom:6px;padding:0}
+.check{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:48px;font-weight:600}
+.check input{appearance:none;flex:none;width:54px;height:32px;border-radius:32px;background:var(--line);margin:0;position:relative;transition:background .25s;cursor:pointer}
+.check input::after{content:"";position:absolute;inset:3px auto auto 3px;width:26px;height:26px;border-radius:50%;background:#fff;transition:transform .35s var(--spring)}
+.check input:checked{background:var(--main)}.check input:checked::after{transform:translateX(22px)}
+.vrow{display:grid;grid-template-columns:1fr 1.35fr 44px;gap:8px;margin-bottom:8px;animation:pop .35s var(--spring)}.vrow button{padding:0;font-size:22px}
+.err{color:var(--bad);font-weight:600}
+
+/* booking sheet */
+#shade{position:fixed;z-index:8;inset:0;background:#070b1fa6;opacity:0;pointer-events:none;transition:opacity .35s}
+#sheet{position:fixed;z-index:9;left:0;right:0;bottom:0;max-width:480px;margin:auto;height:min(92dvh,780px);background:var(--bg);border-radius:28px 28px 0 0;display:grid;grid-template-rows:auto 1fr auto;transform:translateY(105%);visibility:hidden;transition:transform .5s var(--ease),visibility 0s .5s}
+.open #shade{opacity:1;pointer-events:auto}.open #sheet{transform:none;visibility:visible;transition:transform .5s var(--ease)}
+.shead{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;padding:12px 12px 6px;gap:8px}
+.shead button{padding:0;font-size:26px;font-weight:400}.prog{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.prog i{height:6px;border-radius:6px;background:var(--line);overflow:hidden}.prog i::after{content:"";display:block;height:100%;background:var(--main);transform:scaleX(0);transform-origin:left;transition:transform .45s var(--ease)}.prog .on::after{transform:none}
+.steps{overflow:hidden;display:grid;grid-template-columns:repeat(3,100%);transform:none}
+.steps>section{overflow-y:auto;overscroll-behavior:contain;padding:10px 20px 20px;transform:translateX(calc(var(--step,0)*-100%));transition:transform .5s var(--ease),opacity .3s}
+.steps>section[inert]{opacity:.2}
+.sfoot{padding:12px 20px calc(16px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.bays{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:18px 0;margin-top:18px}
+.bays button{height:88px;padding:0;border-radius:0;border:solid var(--line);border-width:0 0 0 4px;font-size:20px;font-weight:750;position:relative;display:grid;place-items:center;overflow:hidden}
+.bays button:active{transform:none}.bays span{position:relative;z-index:1}
+.bays button::before{content:"";position:absolute;inset:6px 9px;border-radius:15px;background:var(--main);transform:translateY(115%);transition:transform .5s var(--spring)}
+.bays [aria-pressed=true]{color:var(--on)}.bays [aria-pressed=true]::before{transform:none}
+.dial{position:relative;width:min(100%,300px,42dvh);margin:10px auto 0}
+#dial{display:block;width:100%;touch-action:none;cursor:grab;border-radius:50%}
+.dial div{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none}
+#hours{font-size:58px;line-height:1;font-weight:800;letter-spacing:-.04em;font-variant-numeric:tabular-nums}#hours.tick{animation:tick .28s var(--spring)}@keyframes tick{from{transform:scale(.86)}}
+.pm{display:flex;justify-content:center;gap:14px;margin:18px 0 4px}#dial:focus:not(:focus-visible){outline:0}.pm button{width:62px;font-size:26px;background:var(--card);border-radius:50%;height:62px;padding:0}
+#warn{color:var(--bad);font-weight:600;text-align:center;font-size:15px;margin:8px 0}
+.seg{display:grid;grid-template-columns:1fr 1fr;position:relative;background:var(--card);border-radius:16px;padding:4px;margin-top:14px}
+.seg::before{content:"";position:absolute;inset:4px 50% 4px 4px;border-radius:12px;background:var(--ink);transition:transform .4s var(--spring)}.seg.b::before{transform:translateX(100%)}
+.seg button{position:relative}.seg [aria-pressed=true]{color:var(--bg)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.ticket{background:var(--card);border-radius:22px;padding:4px 18px;margin:16px 0}
+.ticket div{display:flex;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:2px dashed var(--line)}.ticket div:last-child{border:0}.ticket b{text-align:right}
+fieldset{border:0;padding:0;margin:0}.chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{background:var(--card);letter-spacing:.03em}.chips [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#go.busy::before{content:"";display:inline-block;width:18px;height:18px;margin-right:10px;vertical-align:-3px;border:3px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
+
+/* success and messages */
+#done{position:fixed;z-index:12;inset:0;background:var(--bg);display:grid;grid-template-rows:auto 1fr auto;max-width:480px;margin:auto;animation:fade .3s}@keyframes fade{from{opacity:0}}
+#done .words{padding:26px 24px;text-align:center}#done h1{font-size:34px;margin:14px 0 8px}
+.tickmark{width:72px;height:72px;border-radius:50%;background:var(--main);animation:pop .6s var(--spring) 1.1s both}.tickmark path{fill:none;stroke:var(--on);stroke-width:6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:60;animation:draw .45s ease 1.5s both}@keyframes draw{from{stroke-dashoffset:60}}
+#done .sfoot{border:0}
+#msg{position:fixed;z-index:14;left:14px;right:14px;top:max(12px,env(safe-area-inset-top));max-width:452px;margin:auto;background:var(--ink);color:var(--bg);border-radius:18px;padding:12px 6px 12px 18px;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:8px;box-shadow:0 10px 30px #070b1f40;animation:drop .5s var(--spring)}
+#msg.bad{background:var(--badbg);color:var(--bad)}#msg button{flex:none;font-size:24px;font-weight:400}@keyframes drop{from{opacity:0;transform:translateY(-120%)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+<main class="tab on" id="tab-park">
+  <div class="scene" id="scene"></div>
+  <div class="top"><h1>Cobalt parking</h1><button id="refresh" aria-label="Refresh"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7"/></svg></button></div>
+  <div id="home">
+    <div id="now"></div>
+    <section id="balance" aria-live="polite">
+      <p class="dim">EV time left today</p><div id="left-value">Not checked</div>
+      <div class="cells" id="cells" aria-hidden="true"><span><i></i></span><span><i></i></span><span><i></i></span><span><i></i></span></div>
+      <p class="dim" id="asof"></p>
+    </section>
+    <div class="go"><button class="big primary" id="t-ev">Park in an EV space</button><button class="big soft" id="t-guest">Register an overnight guest</button></div>
+  </div>
+</main>
+
+<main class="tab pad" id="tab-permits">
+  <h1>Active permits</h1><div id="live"></div>
+  <details id="add"><summary>Add a permit registered elsewhere</summary><form id="add-form">
+    <p class="dim">Paste the permit link from your confirmation email or the official permit page.</p>
+    <input id="add-link" aria-label="Permit link" placeholder="https://…/p/…" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button class="soft" id="add-go">Add permit</button><p id="add-msg" class="dim" role="status"></p></form></details>
+  <details id="report" hidden><summary>Troubleshooting report</summary><div>
+    <p class="dim">Shows how the reply was laid out. Names, plates, IDs, dates and your passcode are left out.</p>
+    <textarea id="report-text" readonly rows="8" aria-label="Troubleshooting report"></textarea><button class="soft" id="copy">Copy report</button></div></details>
+  <p class="dim" style="padding:14px 0">Unofficial helper for the building's permit system. If it stops working, use the <a id="official" target="_blank" rel="noopener noreferrer">official site</a> or call the leasing office at 408-647-8113.</p>
+</main>
+
+<main class="tab pad" id="tab-me">
+  <h1>My details</h1><p class="dim" style="margin-top:8px">Saved only on this device. Sent only to the parking service.</p>
+  <form id="form" novalidate>
+    <label><span>Apartment</span><input id="f-tenant" inputmode="numeric" autocomplete="off"></label>
+    <label><span>Parking passcode</span><input id="f-pass" type="password" autocomplete="off"></label>
+    <div><label class="check">Remember passcode<input type="checkbox" id="f-keep"></label><p class="dim">Leave this off on a shared device. The passcode is then forgotten when you close the app.</p></div>
+    <fieldset><legend>My vehicles</legend><div id="f-cars"></div><button type="button" class="soft" id="add-car">Add vehicle</button></fieldset>
+    <label><span>Name</span><input id="f-name" autocomplete="name"></label>
+    <label><span>Email</span><input id="f-email" type="email" autocomplete="email"></label>
+    <label><span>Phone</span><input id="f-tel" type="tel" autocomplete="tel"></label>
+    <label class="check">Email me each confirmation<input type="checkbox" id="f-send"></label>
+    <p id="f-err" class="err" role="alert"></p>
+    <button class="big primary" id="save">Save</button><button type="button" id="erase">Erase my details</button>
+  </form>
+  <details id="install"><summary>Add to your home screen</summary><div><button class="primary" id="install-go" hidden>Install</button>
+    <p class="dim"><b>iPhone:</b> open this page in Safari, tap Share, then Add to Home Screen.</p><p class="dim"><b>Android:</b> open the Chrome menu, then Add to Home screen.</p>
+    <p class="dim">The home screen app may keep its own copy of your details, so you might need to enter them there once.</p></div></details>
+</main>
+</div>
+
+<nav aria-label="Main"><div><i></i>
+  <button data-tab="park"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M9.5 17V7h3.2a3 3 0 0 1 0 6H9.5"/></svg>Park</button>
+  <button data-tab="permits"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Permits</button>
+  <button data-tab="me"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/></svg>Details</button>
+</div></nav>
+
+<div id="shade"></div>
+<section id="sheet" role="dialog" aria-modal="true" aria-labelledby="q0" inert>
+  <div class="shead"><button id="back" aria-label="Back">‹</button><div class="prog" aria-hidden="true"><i></i><i></i><i></i></div><button id="close" aria-label="Close">×</button></div>
+  <div class="steps" id="steps">
+    <section><h1 id="q0" tabindex="-1">Which space?</h1><p class="dim" id="note" style="margin-top:8px"></p><div class="bays" id="spaces"></div></section>
+    <section><h1 id="q1" tabindex="-1">How long?</h1>
+      <div class="dial"><svg id="dial" viewBox="0 0 300 300" tabindex="0" role="slider" aria-label="Parking length"></svg><div><b id="hours"></b><span id="until" class="dim"></span></div></div>
+      <div class="pm"><button id="less" aria-label="Shorter">−</button><button id="more" aria-label="Longer">+</button></div>
+      <p id="warn" role="status" hidden></p>
+      <div class="seg" id="seg"><button id="s-now">Start now</button><button id="s-later">Start later</button></div>
+      <div class="two" id="later" hidden><select id="day" aria-label="Start day"></select><select id="time" aria-label="Start time"></select></div></section>
+    <section><h1 id="q2" tabindex="-1">Check and register</h1><div class="ticket" id="ticket"></div>
+      <fieldset><legend>Vehicle</legend><div class="chips" id="cars"></div><input id="guest-plate" aria-label="Guest license plate" placeholder="Guest license plate" autocomplete="off" autocapitalize="characters" hidden></fieldset>
+      <p class="dim" style="margin-top:18px">By registering, you acknowledge and agree to all rules, instructions, limits, and conditions of use. <a id="rules" target="_blank" rel="noopener noreferrer">Building rules</a></p></section>
+  </div>
+  <div class="sfoot"><button class="big primary" id="go">Next</button></div>
+</section>
+<section id="done" role="dialog" aria-modal="true" aria-labelledby="done-title" hidden></section>
+<div id="msg" role="alert" hidden><span id="msg-text"></span><button id="msg-x" aria-label="Dismiss">×</button></div>
+
+<script>
+{
+const API='https://api.propertyboss.io/v1/', LOC='wkt9btapwd3h1bf3v64wm0zpkw', TZ='America/Los_Angeles';
+const SITE='https://e4f495e956e34710ade3d989ca03f69f.parkingattendant.com/';
+const range=(a,b)=>Array.from({length:b-a+1},(_,i)=>a+i);
+const KINDS={
+  ev:{policy:'ejecahh1xn57b8mc84wxsbp20g',stops:[1,2,3,4],spaces:[10,11,13,14,15,17,19,20,21,22,23,24,26,28],
+    note:'Up to 4 hours per apartment per day.'},
+  guest:{policy:'mr984v9qes0dd8fpd8ht2bh5nr',stops:[1,2,3,4,5,6,7,8,9,10,12,18,24,48,72,120],
+    spaces:[...range(2,42),44,45,46,47,...range(201,214)],
+    note:'For visitors only, 10 PM to 9 AM. Resident vehicles may not use this permit. 120 hours per vehicle per month, 2 vehicles at a time.'}
+};
+const $=id=>document.getElementById(id);
+const el=(tag,text,props)=>Object.assign(document.createElement(tag),text!=null?{textContent:text}:{},props);
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
+
+let me=load('parking.me',{tenant:'',cars:[],name:'',email:'',tel:'',send:true,keep:false,pass:''});
+let pass=me.pass||'', permits=load('parking.permits',[]), usage=null, busy=false;
+let kind='ev', later=false, pick={ev:1,guest:7}, car=0, space=load('parking.space',{ev:'',guest:''});
+$('rules').href=SITE+LOC+'/rules'; $('official').href=SITE+LOC+'/services';
+
+/* ---- time, always shown in the building's zone ---- */
+const clock=d=>d.toLocaleTimeString('en-US',{timeZone:TZ,hour:'numeric',minute:'2-digit'});
+const dayKey=d=>d.toLocaleDateString('en-CA',{timeZone:TZ});
+const when=d=>dayKey(d)===dayKey(new Date())?clock(d):d.toLocaleDateString('en-US',{timeZone:TZ,weekday:'short'})+' '+clock(d);
+function zoned(day,time){
+  const guess=new Date(day+'T'+time+':00Z');
+  const wall=t=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:TZ,hourCycle:'h23',year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric'}).formatToParts(t).map(x=>[x.type,+x.value]));return Date.UTC(p.year,p.month-1,p.day,p.hour,p.minute)};
+  let t=+guess; for(let i=0;i<2;i++) t+=+guess-wall(new Date(t));
+  return new Date(t);
+}
+const span=m=>{m=Math.max(0,Math.round(m));const h=Math.floor(m/60),r=m%60;return h&&r?h+' h '+r+' min':h?h+(h===1?' hour':' hours'):r+' min'};
+/* Reads "PT1H30M", "P5D", "1 hour 30 minutes", "1:30". Returns minutes, or null if unreadable. */
+function minutes(s){
+  if(typeof s!=='string') return null;
+  let m=/^P(?:(\d+)D)?(?:T(?:([\d.]+)H)?(?:([\d.]+)M)?(?:[\d.]+S)?)?$/.exec(s.trim());
+  if(m) return (+m[1]||0)*1440+(+m[2]||0)*60+(+m[3]||0);
+  if(m=/^(\d+):(\d\d)(:\d\d)?$/.exec(s.trim())) return +m[1]*60+ +m[2];
+  if(/^\s*none\s*$/i.test(s)) return 0;
+  let n=0,hit=false;
+  for(const [,v,u] of s.matchAll(/([\d.]+)\s*(d|h|m)[a-z]*/gi)){hit=true;n+=v*({d:1440,h:60,m:1})[u.toLowerCase()]}
+  return hit?n:null;
+}
+
+/* ---- parking service ---- */
+async function call(path,opt={}){
+  const c=new AbortController(), t=setTimeout(()=>c.abort(),25000);
+  let r;
+  try{r=await fetch(API+path,{...opt,signal:c.signal,credentials:'omit',cache:'no-store'})}
+  catch{throw Object.assign(new Error("Couldn't reach the parking service. Check your connection."),{network:true})}
+  finally{clearTimeout(t)}
+  const d=await r.json().catch(()=>null);
+  if(!r.ok) throw Object.assign(new Error(r.status===401?"That passcode doesn't match your apartment. Check it in My details.":d?.message||'The parking service returned an error ('+r.status+').'),{status:r.status,data:d,network:r.status>=500});
+  return d||{};
+}
+const signIn=extra=>call('accounts/auth/tokens?viewpoint='+encodeURIComponent(new Date().toISOString()),
+  {method:'POST',body:new URLSearchParams({location:LOC,tenant:me.tenant,password:pass,...extra})});
+const list=x=>Array.isArray(x)?x:Object.values(x||{});
+const name=(set,x)=>{const o=typeof x==='string'?(set?.items?.[x]??x):x;return typeof o==='string'?o:o?.display||o?.key||o?.name||''};
+
+function readPermits(d){
+  return list(d.permits?.items).filter(p=>p&&typeof p==='object').map(p=>({
+    id:String(p.id||''),
+    from:p.valid?.min?.datetime||p.valid?.interval?.split('/')[0]||'',
+    to:p.valid?.max?.datetime||p.valid?.interval?.split('/')[1]||'',
+    plate:name({items:{...d.items,...d.vehicles?.items}},p.vehicle), space:name({items:{...d.items,...d.spaces?.items}},p.space),
+    kind:p.issued?.policy===KINDS.guest.policy||p.policy?.subject===KINDS.guest.policy?'Guest':p.issued?.policy===KINDS.ev.policy||p.policy?.subject===KINDS.ev.policy?'EV':''
+  })).filter(p=>p.to&&new Date(p.to)>new Date());
+}
+/* The service splits one record across replies, so combine them at every level. */
+const isObj=x=>x&&typeof x==='object'&&!Array.isArray(x);
+function merge(a,b){if(!isObj(a)||!isObj(b))return b===undefined?a:b;const o={...a};for(const k of Object.keys(b))o[k]=merge(a[k],b[k]);return o}
+const EV_METER='f9mxvdjc2546v6fmkggr6cjfsc';
+const length=x=>x==null?null:typeof x==='string'?minutes(x):minutes(x.duration)??minutes(x.display)??minutes(x.value)??minutes(x.time);
+/* The entry covering this moment. Entries carry an interval, or are keyed by interval or start time. */
+function current(set,now){
+  return Object.entries(set||{}).filter(([k,x])=>{
+    const iv=x?.interval??(/^\d{4}-/.test(k)?k:'');
+    const [f,t]=isObj(iv)?[iv.min?.datetime,iv.max?.datetime]:String(iv).split('/');
+    return (!f||new Date(f)<=now)&&(!t||now<=new Date(t));
+  }).map(e=>e[1]).pop();
+}
+function readUsage(d){
+  const now=new Date(d.viewpoint||Date.now()), look=(set,x)=>typeof x==='string'?set?.items?.[x]??{id:x}:x||{};
+  let best=null;
+  for(const u of list(d.usage?.items)){
+    if(!isObj(u)) continue;
+    const i=look(d.issuers,u.issuer), l=look(d.limits??d.meters,u.limit), lid=typeof u.limit==='string'?u.limit:l.id;
+    const isEv=[i.subject,i.policy,i.id].includes(KINDS.ev.policy)||lid===EV_METER||/^4 hours per day/i.test(l.display||'');
+    if(!isEv) continue;
+    const cap=minutes(l.value)||minutes(l.time)||240, used=current(u.used,now), avail=current(u.available,now);
+    const b=used===undefined?(u.used||avail===undefined?0:null):length(used), a=length(avail);
+    const left=b!=null?cap-b:a;
+    if(left!=null&&(best==null||left<best)) best=left;
+  }
+  return best==null?null:{left:Math.max(0,Math.min(240,best)),day:dayKey(now),at:+now};
+}
+/* Layout of a reply with ids, names, plates, dates and tokens masked, for troubleshooting. */
+function outline(x,d=0){
+  if(d>8) return '…';
+  if(Array.isArray(x)) return x.slice(0,3).map(v=>outline(v,d+1));
+  if(isObj(x)){const o={};Object.entries(x).slice(0,30).forEach(([k,v],i)=>{o[/^[a-z_]{1,24}$/.test(k)?k:/^\d{4}-.*\//.test(k)?'(interval '+i+')':/^\d{4}-/.test(k)?'(date '+i+')':'(id '+i+')']=outline(v,d+1)});return o}
+  if(typeof x!=='string') return typeof x;
+  return x===KINDS.ev.policy?'EV policy':x===EV_METER?'EV meter':/^\d{4}-.*\//.test(x)?'interval':/^\d{4}-/.test(x)?'date':/^(-?P[\dT]|\d+(\.\d+)? (hour|minute|day))/.test(x)?x:'text';
+}
+function report(o){$('report').hidden=!o;$('report-text').value=o?JSON.stringify(o,null,1):''}
+/* Local time with its UTC offset, the way the official site writes dates. */
+function stamp(d){const o=-d.getTimezoneOffset(),q=n=>String(Math.floor(Math.abs(n))).padStart(2,'0');return new Date(+d+o*6e4).toISOString().slice(0,-1)+(o<0?'-':'+')+q(o/60)+':'+q(o%60)}
+/* One permit by its own id: the lookup the official permit page uses. Returns null once it has ended. */
+async function onePermit(id){
+  const d=await call('permits/'+encodeURIComponent(id)+'?viewpoint='+encodeURIComponent(new Date().toISOString()));
+  const raw=d.permits?.items?.[id]||list(d.permits?.items).find(p=>p?.id===id);
+  if(!raw) throw new Error("The service didn't return that permit.");
+  if(!(raw.valid?.max?.datetime||raw.valid?.interval?.split('/')[1])) throw new Error("I couldn't read that permit's end time.");
+  return readPermits({...d,permits:{items:{[id]:{...raw,id}}}})[0]||null;
+}
+const fill=(a,b)=>({...a,...Object.fromEntries(Object.entries(b).filter(([,v])=>v))});
+/* When the full list is refused, bring the permits this app already knows about up to date. */
+async function updateKnown(){
+  const now=Date.now();
+  const got=await Promise.all(permits.filter(p=>new Date(p.to)>now).map(p=>onePermit(p.id).then(n=>n&&fill(p,n),()=>p)));
+  permits=got.filter(Boolean); store('parking.permits',permits);
+}
+async function getPermits(base,v,span,auth){
+  try{return await call(base+'?'+v+'&valid='+span+'&Authorization='+auth)}
+  catch(first){if(first.status===401||first.status===403) throw first; try{return await call(base+'?'+v+'&Authorization='+auth)}catch{throw first}}
+}
+async function refresh(){
+  if(!me.tenant||!pass) return openSettings('Enter your apartment and passcode to see your time.');
+  $('refresh').disabled=true; $('refresh').classList.add('spin'); report(); drawBalance();
+  let step='sign-in', a, p, u;
+  try{
+    a=await signIn();
+    const item=a.accounts?.item, acct=isObj(item)?item:a.accounts?.items?.[item], id=acct?.id||(typeof item==='string'?item:''), auth=encodeURIComponent((a.type||'bearer')+' '+a.token);
+    if(!id||!a.token) throw new Error("The parking service didn't return your account.");
+    const now=new Date(), base='locations/'+encodeURIComponent(acct?.scope||LOC)+'/tenants/'+encodeURIComponent(id)+'/permits', v='viewpoint='+encodeURIComponent(stamp(now));
+    const span30=encodeURIComponent(stamp(now)+'/'+stamp(new Date(+now+30*864e5)));
+    step='usage';
+    const [pr,ur]=await Promise.allSettled([getPermits(base,v,span30,auth),call(base+'/temporary/usage?sample=PT24H&'+v+'&Authorization='+auth)]);
+    p=pr.value; u=ur.value;
+    if(p){
+      const known=permits;
+      permits=readPermits(p).map(x=>({...known.find(k=>k.id===x.id),...Object.fromEntries(Object.entries(x).filter(([,v])=>v))}));
+      store('parking.permits',permits);
+    }
+    if(!u) throw ur.reason;
+    step='reading usage';
+    usage=readUsage(merge(p||{},{...u,viewpoint:u.viewpoint||now.toISOString()}));
+    if(!usage) throw new Error("Signed in, but I couldn't read your EV time.");
+    if(!p){
+      const e=pr.reason; await updateKnown();
+      if(e.status!==401&&e.status!==403){
+        say("Your EV time is up to date, but the permit list couldn't be loaded. "+e.message.replace(/[^.!?]$/,'$&.'),true);
+        report({step:'permits',status:e.status||null,error:String(e.message).slice(0,160)});
+      }
+    }
+    return true;
+  }catch(e){
+    usage=null; say(e.message,true);
+    if(e.status!==401) report({step,status:e.status||null,error:e.status===401?'':String(e.message).slice(0,160),signin:a&&outline({accounts:a.accounts,type:a.type}),usage:u&&outline({usage:u.usage,limits:u.limits,meters:u.meters,issuers:u.issuers&&{items:Object.fromEntries(Object.entries(u.issuers.items||{}).map(([k,v])=>[k,isObj(v)?{id:v.id,subject:v.subject,policy:v.policy}:v]))},keys:Object.fromEntries(Object.keys(u).map(k=>[k,'']))})});
+    return false;
+  }
+  finally{$('refresh').disabled=false;$('refresh').classList.remove('spin');draw()}
+}
+async function register(){
+  if(busy) return;
+  const k=KINDS[kind], h=hours(), plate=currentPlate();
+  if(!me.tenant||!pass||!me.name||!me.email||!me.tel) return openSettings('Fill in every field to register. The building requires them.');
+  if(!plate) return say('Choose or enter a license plate.',true);
+  if(!space[kind]) return say('Choose the space you parked in.',true);
+  if(later&&startAt()<new Date()) return say('That start time has passed. Pick a later one, or Right now.',true);
+  busy=true; say(''); draw();
+  let sent=false;
+  try{
+    const auth=await signIn({limit:'permits',context:k.policy});
+    if(!auth.token) throw new Error("The parking service didn't accept the sign-in.");
+    const f=new FormData(), c=me.cars.find(c=>c.plate===plate);
+    const put={location:LOC,policy:k.policy,vehicle:plate,tenant:auth.token,space:space[kind],startDate:later?$('day').value:''};
+    if(later) put['valid.min.time']=$('time').value;
+    Object.assign(put,{duration:'PT'+h+'H',notes:c?.about||'',name:me.name,email:me.email,tel:me.tel});
+    for(const [a,b] of Object.entries(put)) f.set(a,b);
+    sent=true;
+    const d=await call('permits/temporary?viewpoint='+encodeURIComponent(new Date().toISOString()),{method:'POST',body:f});
+    const id=typeof d.permits?.item==='string'?d.permits.item:d.permits?.item?.id;
+    if(!id) throw Object.assign(new Error('No permit came back.'),{network:true});
+    const got=readPermits(d).find(p=>p.id===id)||{}, st=startAt();
+    const p={id,from:got.from||st.toISOString(),to:got.to||new Date(+st+h*36e5).toISOString(),plate,space:space[kind],kind:kind==='ev'?'EV':'Guest'};
+    permits=[...permits.filter(x=>x.id!==id),p]; store('parking.permits',permits);
+    let mail='';
+    if(me.send) mail=await call('send?'+new URLSearchParams({container:id,to:me.email,viewpoint:new Date().toISOString()}),{method:'POST'}).then(()=>' Confirmation sent to your email.',()=>" The confirmation email didn't send, but the permit is registered.");
+    usage=null; const good='Registered '+plate+' in space '+p.space+' until '+when(new Date(p.to))+'.'+mail;
+    await refresh(); if(!permits.some(x=>x.id===id)){permits.push(p);store('parking.permits',permits)}
+    say(''); celebrate(p,good);
+  }catch(e){
+    say(sent&&e.network?"I couldn't confirm whether that went through. Press Refresh and check for the permit before trying again.":e.message,true);
+  }finally{busy=false;draw()}
+}
+
+/* ---- screen ---- */
+const still=matchMedia('(prefers-reduced-motion:reduce)');
+const hours=()=>KINDS[kind].stops[pick[kind]];
+const startAt=()=>later?zoned($('day').value,$('time').value):new Date();
+const clean=s=>s.toUpperCase().replace(/[^A-Z0-9]/g,'');
+const currentPlate=()=>kind==='guest'?clean($('guest-plate').value):me.cars[car]?.plate||'';
+const buzz=n=>{try{navigator.vibrate?.(n)}catch{}};
+let tab='park', step=0, sheet=false, msgTimer;
+function say(t,bad){
+  clearTimeout(msgTimer); $('msg').hidden=true; if(!t) return;
+  $('msg-text').textContent=t; $('msg').className=bad?'bad':''; void $('msg').offsetWidth; $('msg').hidden=false;
+  if(!bad) msgTimer=setTimeout(()=>$('msg').hidden=true,5000);
+}
+$('msg-x').onclick=()=>say('');
+
+/* A garage bay seen from above. Drawn once per place it is used, then moved by CSS classes. */
+const carShape=(c,g)=>'<rect x="-33" y="-52" width="66" height="108" rx="20" fill="#0a0f2a" opacity=".16" transform="translate(5 6)"/><rect x="-38" y="-24" width="76" height="11" rx="5" fill="'+c+'"/><rect x="-32" y="-54" width="64" height="108" rx="20" fill="'+c+'"/><path d="M-23-22Q0-35 23-22L19-4Q0-10-19-4Z" fill="'+g+'"/><path d="M-19 26Q0 31 19 26L22 39Q0 46-22 39Z" fill="'+g+'"/><rect x="-19" y="-1" width="38" height="25" rx="7" fill="#fff" opacity=".17"/><path d="M-25-46q5-5 12-6M25-46q-5-5-12-6" stroke="#fff3c4" stroke-width="5" stroke-linecap="round" fill="none"/>';
+const scene=()=>'<svg viewBox="0 0 390 270" aria-hidden="true"><rect width="390" height="66" fill="var(--line)"/><path class="paint" d="M20 84V226M136 84V226M254 84V226M370 84V226"/><g opacity=".55"><g transform="translate(78 156)">'+carShape('#8d98bd','#3f4a70')+'</g><g transform="translate(312 160)">'+carShape('#a9b2cf','#4b5678')+'</g></g><text class="num" x="195" y="253"></text><rect x="221" y="60" width="20" height="28" rx="6" fill="var(--ink)"/><circle class="lamp" cx="231" cy="70" r="4"/><path class="cable" pathLength="100" d="M231 88C233 112 224 116 218 122"/><path class="flow" d="M231 88C233 112 224 116 218 122"/><g transform="translate(195 156)"><g class="car">'+carShape('#2340e8','#0d1a5e')+'</g></g></svg>';
+$('scene').innerHTML=scene();
+
+/* numbers glide to their new value */
+let shownLeft=0, leftRaf;
+function glideLeft(to){
+  cancelAnimationFrame(leftRaf); const from=shownLeft,t0=performance.now(),D=still.matches?0:800;
+  const f=t=>{const k=D?Math.min(1,(t-t0)/D):1;shownLeft=from+(to-from)*(1-(1-k)**3);$('left-value').textContent=span(k<1?Math.round(shownLeft/5)*5:to);if(k<1)leftRaf=requestAnimationFrame(f)};
+  if(D) leftRaf=requestAnimationFrame(f); else f(t0);
+}
+let lastUsage;
+function drawBalance(){
+  if(usage&&usage.day!==dayKey(new Date())) usage=null;
+  $('balance').classList.toggle('checking',$('refresh').classList.contains('spin'));
+  $('asof').textContent=usage?'of 4 hours for your apartment, checked '+clock(new Date(usage.at)):me.tenant&&pass?'Tap refresh to check.':'Add your apartment and passcode in Details to see this.';
+  if(usage===lastUsage&&(usage||$('left-value').textContent==='Not checked')) return;
+  lastUsage=usage; cancelAnimationFrame(leftRaf);
+  if(usage) glideLeft(usage.left); else{shownLeft=0;$('left-value').textContent='Not checked'}
+  [...$('cells').querySelectorAll('i')].forEach((c,i)=>{c.style.transitionDelay=i*90+'ms';c.style.transform='scaleX('+(usage?Math.max(0,Math.min(1,usage.left/60-i)):0)+')'});
+}
+
+/* permit cards are built when the list changes, then only their clocks tick */
+let liveKey=null, timers=[];
+function permitCard(p,link){
+  const box=el('div',null,{className:'live'}),label=el('span'),big=el('strong'),track=el('div',null,{className:'track'}),fillBar=el('i');track.append(fillBar);
+  box.append(label,big,track,el('div',[p.plate,p.space&&'space '+p.space,'until '+when(new Date(p.to))].filter(Boolean).join(' · ')));
+  if(link) box.append(el('a','Open permit to manage it',{href:SITE+'p/'+encodeURIComponent(p.id),target:'_blank',rel:'noopener noreferrer'}));
+  const tick=()=>{const n=Date.now(),from=+new Date(p.from)||n,to=+new Date(p.to),wait=from>n,ms=Math.max(0,(wait?from:to)-n),z=v=>String(v).padStart(2,'0');
+    label.textContent=(wait?'Starts in':'Time left')+(p.kind?' · '+p.kind:'');big.textContent=Math.floor(ms/36e5)+':'+z(Math.floor(ms/6e4)%60)+':'+z(Math.floor(ms/1e3)%60);fillBar.style.transform='scaleX('+(wait?1:Math.min(1,ms/Math.max(1,to-from)))+')'};
+  tick(); timers.push(tick); return box;
+}
+function drawLive(){
+  const n=Date.now(), keep=permits.filter(p=>new Date(p.to)>n).sort((a,b)=>new Date(a.to)-new Date(b.to)), key=JSON.stringify(keep);
+  if(key===liveKey) return timers.forEach(t=>t());
+  liveKey=key; timers=[];
+  const first=keep.find(p=>!(new Date(p.from)>n));
+  $('now').replaceChildren(...(keep[0]?[permitCard(first||keep[0])]:[])); $('now').hidden=!keep.length;
+  if(keep.length) $('live').replaceChildren(...keep.map(p=>permitCard(p,true)));
+  else{const e=el('div',null,{className:'empty'});e.append(el('h2','Nothing parked right now'),el('p','Permits you register here show up with a countdown.',{className:'dim'}));$('live').replaceChildren(e)}
+  $('scene').querySelector('.num').textContent=first?.space||'';
+  $('scene').className='scene'+(first?' parked':'')+(first&&first.kind!=='Guest'?' ev':'');
+}
+
+/* ---- dial: follows the finger, then settles on the nearest stop ---- */
+const R=116, turnLen=2*Math.PI*R, at=f=>[150+R*Math.sin(f*2*Math.PI),150-R*Math.cos(f*2*Math.PI)];
+let dialKind, frac=0, dialRaf, drag=false;
+function paintDial(f){
+  frac=f; const d=$('dial'),[x,y]=at(f),n=KINDS[kind].stops.length;
+  d.querySelector('.arc').setAttribute('stroke-dasharray',f*turnLen+' '+turnLen);
+  d.querySelector('.knob').setAttribute('transform','translate('+x+' '+y+')');
+  d.querySelectorAll('.stop').forEach((s,i)=>s.setAttribute('fill',(i+1)/n<=f+.001?'var(--on)':'var(--dim)'));
+}
+function settle(to){
+  cancelAnimationFrame(dialRaf); if(still.matches) return paintDial(to);
+  const from=frac,t0=performance.now(),f=t=>{const k=Math.min(1,(t-t0)/380),b=1.4,e=1+(b+1)*(k-1)**3+b*(k-1)**2;paintDial(Math.max(0,Math.min(1,from+(to-from)*(k<1?e:1))));if(k<1)dialRaf=requestAnimationFrame(f)};
+  dialRaf=requestAnimationFrame(f);
+}
+let lastHours;
+function drawDial(){
+  const stops=KINDS[kind].stops,n=stops.length,i=pick[kind]+1,d=$('dial');
+  if(dialKind!==kind){
+    dialKind=kind; frac=0;
+    d.innerHTML='<circle cx="150" cy="150" r="'+R+'" fill="none" stroke="var(--card)" stroke-width="42"/><circle class="arc" cx="150" cy="150" r="'+R+'" fill="none" stroke="var(--main)" stroke-width="42" transform="rotate(-90 150 150)"/>'+stops.map((_,j)=>{const [x,y]=at((j+1)/n);return '<circle class="stop" cx="'+x+'" cy="'+y+'" r="3.5"/>'}).join('')+'<g class="knob"><circle r="27" fill="var(--sun)" stroke="var(--bg)" stroke-width="5"/><path d="M-5-7v14M5-7v14" stroke="#111735" stroke-width="3" stroke-linecap="round"/></g>';
+  }
+  const h=hours(),end=new Date(+startAt()+h*36e5);
+  $('hours').textContent=h<24?h+' h':h/24+(h===24?' day':' days'); $('until').textContent='until '+when(end);
+  if(lastHours!==h){lastHours=h;$('hours').classList.remove('tick');void $('hours').offsetWidth;$('hours').classList.add('tick')}
+  for(const [k,v] of [['valuemin',stops[0]],['valuemax',stops[n-1]],['valuenow',h],['valuetext',span(h*60)+', until '+when(end)]]) d.setAttribute('aria-'+k,v);
+  $('less').disabled=i===1; $('more').disabled=i===n;
+  let w='';
+  if(kind==='ev'&&usage&&dayKey(startAt())===usage.day&&dayKey(end)===usage.day&&h*60>usage.left) w=usage.left?'You have '+span(usage.left)+' left today, so this will probably be blocked.':"You've used today's 4 hours, so this will probably be blocked.";
+  if(kind==='guest'){const hr=+startAt().toLocaleString('en-US',{timeZone:TZ,hour:'numeric',hourCycle:'h23'});if(hr>=9&&hr<22) w='Guest permits run 10 PM to 9 AM. Choose Start later and 10 PM.'}
+  $('warn').hidden=!w; $('warn').textContent=w;
+  if(!drag&&Math.abs(frac-i/n)>.0005) settle(i/n);
+}
+const setPick=i=>{const n=KINDS[kind].stops.length;i=Math.max(0,Math.min(n-1,i));if(i!==pick[kind]){pick[kind]=i;buzz(8);draw()}};
+function turn(e,first){
+  const r=$('dial').getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2;
+  if(first&&Math.hypot(x,y)<r.width*.25) return false;
+  const n=KINDS[kind].stops.length; let f=Math.atan2(x,-y)/(2*Math.PI); if(f<0) f+=1;
+  if(first&&f<.5/n) f=frac>.5?1:1/n;
+  if(!first&&Math.abs(f-frac)>.5) f=frac>.5?1:0;   /* stop at the ends instead of jumping over the top */
+  cancelAnimationFrame(dialRaf); paintDial(Math.max(.35/n,f)); setPick(Math.max(1,Math.round(f*n))-1); return true;
+}
+const release=()=>{if(drag){drag=false;settle((pick[kind]+1)/KINDS[kind].stops.length)}};
+$('dial').onpointerdown=e=>{drag=true;if(!turn(e,true)) return drag=false;try{$('dial').setPointerCapture(e.pointerId)}catch{}};
+$('dial').onpointermove=e=>drag&&turn(e); $('dial').onpointerup=$('dial').onpointercancel=release;
+$('dial').onkeydown=e=>{const d={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1,Home:-99,End:99}[e.key];if(d){e.preventDefault();setPick(pick[kind]+d)}};
+$('less').onclick=()=>setPick(pick[kind]-1); $('more').onclick=()=>setPick(pick[kind]+1);
+
+/* ---- booking sheet ---- */
+let bayKind;
+function drawBays(){
+  if(bayKind!==kind){bayKind=kind;$('spaces').replaceChildren(...KINDS[kind].spaces.map(s=>{const b=el('button'),t=el('span',s);b.dataset.s=s;b.append(t);b.onclick=()=>{space[kind]=String(s);store('parking.space',space);buzz(8);draw()};return b}))}
+  for(const b of $('spaces').children) b.setAttribute('aria-pressed',b.dataset.s===space[kind]);
+}
+function drawSheet(){
+  $('steps').style.setProperty('--step',step);
+  [...$('steps').children].forEach((s,i)=>s.inert=i!==step);
+  document.querySelectorAll('.prog i').forEach((x,i)=>x.classList.toggle('on',i<=step));
+  $('back').style.visibility=step?'visible':'hidden'; $('back').disabled=$('close').disabled=busy;
+  $('note').textContent=KINDS[kind].note; drawBays();
+  $('s-now').setAttribute('aria-pressed',!later); $('s-later').setAttribute('aria-pressed',later); $('seg').classList.toggle('b',later); $('later').hidden=!later;
+  drawDial();
+  const ev=kind==='ev', st=startAt(), rows=[['Permit',ev?'EV parking':'Overnight guest'],['Space',space[kind]||'Not chosen'],['Starts',later?when(st):'Now'],['Ends',when(new Date(+st+hours()*36e5))]];
+  $('ticket').replaceChildren(...rows.map(([a,b])=>{const r=el('div');r.append(el('span',a,{className:'dim'}),el('b',b));return r}));
+  $('cars').hidden=!ev; $('guest-plate').hidden=ev;
+  $('cars').replaceChildren(...(me.cars.length?me.cars.map((c,i)=>{const b=el('button',c.plate);b.setAttribute('aria-pressed',i===car);b.onclick=()=>{car=i;draw()};return b}):[el('button','Add my vehicle',{onclick:()=>openSettings()})]));
+  $('go').disabled=busy||(step===0&&!space[kind]); $('go').classList.toggle('busy',busy);
+  $('go').textContent=busy?'Registering…':step<2?'Next':'Register for '+span(hours()*60);
+}
+function openSheet(k){
+  if(!me.tenant||!pass) return openSettings('Add your apartment and passcode first.');
+  kind=k; step=0; later=false; sheet=true; say('');
+  if(k==='ev'&&usage) pick.ev=Math.max(1,Math.min(2,Math.floor(usage.left/60)))-1;
+  $('sheet').inert=false; $('app').inert=true; document.querySelector('nav').inert=true; document.body.classList.add('open'); draw(); focusStep();
+}
+function closeSheet(){if(busy)return;sheet=false;document.body.classList.remove('open');$('sheet').inert=true;$('app').inert=false;document.querySelector('nav').inert=false}
+const focusStep=()=>$('q'+step).focus({preventScroll:true});
+const move=n=>{step=n;if(n===1){frac=0;paintDial(0)}say('');draw();focusStep()};
+$('t-ev').onclick=()=>openSheet('ev'); $('t-guest').onclick=()=>openSheet('guest');
+$('shade').onclick=$('close').onclick=closeSheet; $('back').onclick=()=>move(step-1);
+$('go').onclick=()=>step<2?move(step+1):register();
+addEventListener('keydown',e=>{if(e.key==='Escape'&&sheet&&$('done').hidden) closeSheet()});
+$('s-now').onclick=()=>{later=false;draw()}; $('s-later').onclick=()=>{fillDays();later=true;draw()};
+$('day').onchange=$('time').onchange=()=>draw();
+
+function celebrate(p,text){
+  const d=$('done'),s=el('div',null,{className:'scene'}),w=el('div',null,{className:'words'}),f=el('div',null,{className:'sfoot'}),b=el('button','Done',{className:'big primary'}),h=el('h1',new Date(p.from)-Date.now()>6e4?"You're booked":"You're parked",{id:'done-title'});
+  s.innerHTML=scene(); s.querySelector('.num').textContent=p.space;
+  w.innerHTML='<svg class="tickmark" viewBox="0 0 72 72" aria-hidden="true"><path d="M22 37l10 10 19-21"/></svg>'; w.append(h,el('p',text,{className:'dim'})); f.append(b);
+  d.replaceChildren(s,w,f); d.hidden=false; busy=false; closeSheet(); go('park'); $('app').inert=true;
+  requestAnimationFrame(()=>requestAnimationFrame(()=>s.classList.add('parked',...(p.kind==='EV'?['ev']:[])))); buzz([12,60,20]); b.focus();
+  b.onclick=()=>{d.hidden=true;d.replaceChildren();$('app').inert=false;$('t-ev').focus()};
+}
+
+/* ---- tabs ---- */
+const TABS=['park','permits','me'];
+function go(t){
+  if(t!==tab){$('app').style.setProperty('--dir',TABS.indexOf(t)>TABS.indexOf(tab)?1:-1);tab=t;scrollTo(0,0);if(t==='me') fillForm()}
+  for(const x of TABS) $('tab-'+x).classList.toggle('on',x===t);
+  document.querySelectorAll('nav button').forEach(b=>b.dataset.tab===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+  document.querySelector('nav div').style.setProperty('--at',TABS.indexOf(t));
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{$('f-err').textContent='';go(b.dataset.tab)});
+$('refresh').onclick=()=>{say('');refresh()};
+function draw(){drawBalance();drawLive();if(sheet)drawSheet()}
+
+function fillDays(){
+  const old=$('day').value, days=range(0,5).map(i=>new Date(Date.now()+i*864e5));
+  $('day').replaceChildren(...days.map(d=>el('option',d.toLocaleDateString('en-US',{timeZone:TZ,weekday:'short',month:'short',day:'numeric'}),{value:dayKey(d)})));
+  if(days.some(d=>dayKey(d)===old)) $('day').value=old;
+}
+fillDays();
+$('time').replaceChildren(...range(0,95).map(i=>{const h=Math.floor(i/4),m=String(i%4*15).padStart(2,'0');return el('option',(h%12||12)+':'+m+(h<12?' AM':' PM'),{value:String(h).padStart(2,'0')+':'+m})}));
+$('time').value='22:00';
+
+/* ---- details ---- */
+function carRow(c={plate:'',about:''}){
+  const r=el('div',null,{className:'vrow'}),x=el('button','×',{type:'button',className:'soft'});x.setAttribute('aria-label','Remove vehicle');x.onclick=()=>r.remove();
+  const a=el('input',null,{value:c.plate,placeholder:'Plate',autocomplete:'off'}),b=el('input',null,{value:c.about,placeholder:'Make, color'});
+  a.setAttribute('aria-label','License plate');a.setAttribute('autocapitalize','characters');b.setAttribute('aria-label','Make, model, color');r.append(a,b,x);return r;
+}
+function fillForm(){
+  for(const k of ['tenant','name','email','tel']) $('f-'+k).value=me[k];
+  $('f-pass').value=pass; $('f-keep').checked=me.keep; $('f-send').checked=me.send;
+  $('f-cars').replaceChildren(...(me.cars.length?me.cars:[undefined]).map(c=>carRow(c)));
+}
+function openSettings(why=''){closeSheet();go('me');$('f-err').textContent=why;if(why)$('f-err').scrollIntoView({block:'center'})}
+$('add-car').onclick=()=>{$('f-cars').append(carRow());$('f-cars').lastChild.firstChild.focus()};
+$('erase').onclick=()=>{
+  if($('erase').dataset.sure){for(const k of ['me','permits','space'])try{localStorage.removeItem('parking.'+k)}catch{}location.reload()}
+  else{$('erase').dataset.sure=1;$('erase').textContent='Press again to erase';setTimeout(()=>{delete $('erase').dataset.sure;$('erase').textContent='Erase my details'},4000)}
+};
+$('form').onsubmit=e=>{
+  e.preventDefault();
+  const cars=[...$('f-cars').children].map(r=>({plate:clean(r.children[0].value),about:r.children[1].value.trim()})).filter(c=>c.plate);
+  const tenant=$('f-tenant').value.trim(); if(!tenant) return $('f-err').textContent='Enter your apartment number.';
+  pass=$('f-pass').value.trim(); const keep=$('f-keep').checked;
+  if(tenant!==me.tenant){usage=null;permits=[];store('parking.permits',permits)}
+  me={tenant,cars,name:$('f-name').value.trim(),email:$('f-email').value.trim(),tel:$('f-tel').value.trim(),send:$('f-send').checked,keep,pass:keep?pass:''};
+  car=Math.min(car,Math.max(0,cars.length-1)); $('f-err').textContent='';
+  const ok=store('parking.me',me); go('park'); draw();
+  say(ok?'Saved':"This device won't save your details, so they'll be gone when you close the app.",!ok);
+  if(pass) refresh();
+};
+$('add-form').onsubmit=async e=>{
+  e.preventDefault(); const m=$('add-msg'), t=$('add-link').value.trim(), id=(/\/p(?:ermits)?\/([a-z0-9-]{10,40})(?:[/?#]|$)/i.exec(t)||/^([a-z0-9-]{10,40})$/i.exec(t)||[])[1];
+  if(!id) return m.textContent="That doesn't look like a permit link. It should contain /p/ and a long code.";
+  $('add-go').disabled=true; m.textContent='Looking it up…';
+  try{
+    const p=await onePermit(id);
+    if(!p) m.textContent='That permit has already ended.';
+    else{permits=[...permits.filter(x=>x.id!==id),p];store('parking.permits',permits);$('add-link').value='';m.textContent='Added.';drawLive()}
+  }catch(x){m.textContent=x.status===404?'No permit was found for that link.':x.status===401||x.status===403?'The service refused access to that permit.':x.message}
+  finally{$('add-go').disabled=false}
+};
+$('copy').onclick=async()=>{const t=$('report-text');try{await navigator.clipboard.writeText(t.value);$('copy').textContent='Copied'}catch{t.focus();t.select();$('copy').textContent='Selected, now copy it'}setTimeout(()=>$('copy').textContent='Copy report',2500)};
+
+
+/* ---- home screen app ---- */
+let prompt; addEventListener('beforeinstallprompt',e=>{e.preventDefault();prompt=e;$('install-go').hidden=false});
+$('install-go').onclick=async()=>{if(prompt){prompt.prompt();await prompt.userChoice;prompt=null;$('install-go').hidden=true}};
+if(matchMedia('(display-mode:standalone)').matches||navigator.standalone) $('install').hidden=true;
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+go('park'); draw();
+setInterval(drawLive,1000); setInterval(()=>{if(sheet&&!drag&&!busy)draw()},30000);
+let seen=Date.now();
+document.addEventListener('visibilitychange',()=>{if(document.hidden) return seen=Date.now();draw();if(pass&&me.tenant&&!busy&&!sheet&&Date.now()-seen>3e5) refresh()});
+if(!me.tenant) openSettings(); else if(pass) refresh();
+}
+</script>
+</body>
+</html>

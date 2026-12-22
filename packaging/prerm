@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+# Upgrades keep the address; only a real removal stops serving it.
+if [ "$1" = remove ]; then
+  cobalt-parking off || echo "Couldn't turn off the address. Check: tailscale serve status"
+fi

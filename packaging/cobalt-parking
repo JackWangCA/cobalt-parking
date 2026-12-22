@@ -1,0 +1,178 @@
+#!/usr/bin/python3 -I
+"""Serve the Cobalt parking app privately on your Tailscale network."""
+import argparse, json, os, shutil, socket, ssl, subprocess, sys, tempfile, urllib.request
+
+APP = "/usr/share/cobalt-parking"
+PORT = 8443  # its own port: 443 may belong to another service, possibly a public (Funnel) one
+DEB = "https://github.com/JackWangCA/cobalt-parking/releases/latest/download/cobalt-parking.deb"
+CHECKS = ["/", "/sw.js", "/manifest.webmanifest", "/fonts/figtree.woff2", "/icons/icon-192.png"]
+
+
+def ts_json(*args):
+    r = subprocess.run(["tailscale", *args, "--json"], capture_output=True, text=True, timeout=20)
+    try:
+        return json.loads(r.stdout) or {}
+    except ValueError:
+        sys.exit("Couldn't read Tailscale's state: " + (r.stderr.strip() or "no output"))
+
+
+def web_ports(cfg):
+    """(port, handlers, is_funnel) for every address Tailscale serves."""
+    funnel = cfg.get("AllowFunnel") or {}
+    for addr, web in (cfg.get("Web") or {}).items():
+        yield int(addr.rsplit(":", 1)[1]), web.get("Handlers") or {}, bool(funnel.get(addr))
+
+
+def our_port(cfg):
+    for port, handlers, _ in web_ports(cfg):
+        if (handlers.get("/") or {}).get("Path", "").rstrip("/") == APP:
+            return port
+
+
+def is_public(cfg, port):
+    return any(p == port and f for p, _, f in web_ports(cfg))
+
+
+def port_free(cfg, port):
+    if str(port) in (cfg.get("TCP") or {}):
+        return False
+    with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("0.0.0.0", port))
+        except OSError:
+            return False
+    return True
+
+
+def fetch(name, ip, port, path):
+    """GET over verified TLS. Connects by IP, so it works even if the Pi doesn't use Tailscale's DNS."""
+    # Generous timeout: the first request waits for the certificate to be issued.
+    with socket.create_connection((ip, port), timeout=90) as raw, \
+            ssl.create_default_context().wrap_socket(raw, server_hostname=name) as s:
+        s.sendall(f"GET {path} HTTP/1.0\r\nHost: {name}:{port}\r\n\r\n".encode())
+        data = b""
+        while chunk := s.recv(65536):
+            data += chunk
+    lines = data.split(b"\r\n\r\n", 1)[0].decode("latin-1").split("\r\n")
+    headers = dict(l.lower().split(": ", 1) for l in lines[1:] if ": " in l)
+    return int(lines[0].split()[1]), headers.get("content-type", "")
+
+
+def check(port):
+    me = ts_json("status")["Self"]
+    name, ip = me["DNSName"].rstrip("."), me["TailscaleIPs"][0]
+    ok = True
+    for path in CHECKS:
+        try:
+            status, kind = fetch(name, ip, port, path)
+            good = status == 200 and (path != "/sw.js" or "javascript" in kind)
+            note = f"{status} {kind}"
+        except (OSError, ValueError, IndexError) as e:
+            good, note = False, str(e)
+        ok &= good
+        print(f"  {'ok  ' if good else 'FAIL'} {path}  {note}")
+    print(f"\nAddress: https://{name}:{port}/")
+    return ok
+
+
+def ask(question):
+    try:
+        return input(question + " (y/N): ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
+
+
+def need_root():
+    if os.geteuid() != 0:
+        sys.exit("Run it with sudo:  sudo cobalt-parking " + " ".join(sys.argv[1:]))
+
+
+def need_tailscale():
+    if not shutil.which("tailscale"):
+        sys.exit("Tailscale isn't installed. Run:  sudo cobalt-parking setup")
+
+
+def cmd_setup(a):
+    need_root()
+    if not shutil.which("tailscale"):
+        if not ask("Tailscale isn't installed. Install it from tailscale.com?"):
+            sys.exit("The app needs Tailscale. Install it, then run:  sudo cobalt-parking setup")
+        subprocess.run("set -o pipefail; curl -fsSL https://tailscale.com/install.sh | sh",
+                       shell=True, executable="/bin/bash", check=True)
+    if ts_json("status").get("BackendState") != "Running":
+        print("Sign this Pi in to Tailscale with the link below.")
+        subprocess.run(["tailscale", "up"], check=True)
+    cfg = ts_json("serve", "status")
+    current = our_port(cfg)
+    port = a.port or current or PORT
+    if port != current:
+        if not port_free(cfg, port):
+            sys.exit(f"Port {port} is already in use, so nothing was changed. "
+                     "Pick another:  sudo cobalt-parking setup --port 8444")
+        print("If a login.tailscale.com link appears, open it and approve HTTPS. Setup then continues.")
+        subprocess.run(["tailscale", "serve", "--bg", f"--https={port}", APP], check=True)
+        if current:
+            subprocess.run(["tailscale", "serve", f"--https={current}", "off"], check=True)
+    cfg = ts_json("serve", "status")
+    if our_port(cfg) != port:
+        sys.exit("Tailscale didn't save the setting. See:  tailscale serve status")
+    if is_public(cfg, port):
+        sys.exit(f"Port {port} is open to the public internet through Tailscale Funnel. "
+                 f"Close it:  sudo tailscale funnel --https={port} off")
+    print("Checking the app (the first time can take a minute while the certificate is issued):")
+    if not check(port):
+        sys.exit("Some checks failed. Try again in a minute:  cobalt-parking status")
+    print("On your phone, with Tailscale on, open that address and add it to your home screen.")
+
+
+def cmd_status(a):
+    need_tailscale()
+    cfg = ts_json("serve", "status")
+    port = our_port(cfg)
+    if not port:
+        sys.exit("Not being served. Run:  sudo cobalt-parking setup")
+    if is_public(cfg, port):
+        print("WARNING: this address is open to the public internet (Tailscale Funnel).")
+    sys.exit(0 if check(port) else 1)
+
+
+def cmd_update(a):
+    need_root()
+    with tempfile.TemporaryDirectory() as d:
+        os.chmod(d, 0o755)  # lets apt's own user read the file
+        deb = os.path.join(d, "cobalt-parking.deb")
+        with urllib.request.urlopen(DEB, timeout=60) as r, open(deb, "wb") as f:
+            shutil.copyfileobj(r, f)
+        subprocess.run(["apt-get", "-o", "DPkg::Lock::Timeout=900", "install", "-y", deb], check=True)
+
+
+def cmd_off(a):
+    need_root()
+    if not shutil.which("tailscale"):
+        return
+    port = our_port(ts_json("serve", "status"))
+    if port:
+        subprocess.run(["tailscale", "serve", f"--https={port}", "off"], check=True)
+        print("Stopped serving the parking app.")
+
+
+def main():
+    p = argparse.ArgumentParser(prog="cobalt-parking", description=__doc__)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("setup", help="serve the app over HTTPS on your tailnet")
+    s.add_argument("--port", type=int, help=f"HTTPS port (default {PORT}; changing it later changes the app's address)")
+    s.set_defaults(run=cmd_setup)
+    for name, run, text in [("status", cmd_status, "show the address and check that it works"),
+                            ("update", cmd_update, "install the latest release"),
+                            ("off", cmd_off, "stop serving the app")]:
+        sub.add_parser(name, help=text).set_defaults(run=run)
+    a = p.parse_args()
+    try:
+        a.run(a)
+    except subprocess.CalledProcessError as e:
+        sys.exit(f"This step failed: {e.cmd if isinstance(e.cmd, str) else ' '.join(e.cmd)}")
+
+
+if __name__ == "__main__":
+    main()

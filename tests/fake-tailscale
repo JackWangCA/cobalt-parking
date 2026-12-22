@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""Stand-in for the tailscale command. Keeps its serve config in $FAKE_TS_STATE."""
+import json, os, sys
+f, a = os.environ["FAKE_TS_STATE"], sys.argv[1:]
+cfg = json.load(open(f)) if os.path.exists(f) else {}
+if a == ["status", "--json"]:
+    print(json.dumps({"BackendState": "Running", "Self": {"DNSName": "pi.example.ts.net.", "TailscaleIPs": ["127.0.0.1"]}}))
+elif a == ["serve", "status", "--json"]:
+    print(json.dumps(cfg or None))
+elif a[0] == "serve":
+    port = next(x for x in a if x.startswith("--https=")).split("=")[1]
+    addr = "pi.example.ts.net:" + port
+    if a[-1] == "off":
+        del cfg["TCP"][port], cfg["Web"][addr]
+    else:
+        assert "--bg" in a
+        cfg.setdefault("TCP", {})[port] = {"HTTPS": True}
+        cfg.setdefault("Web", {})[addr] = {"Handlers": {"/": {"Path": a[-1]}}}
+    json.dump(cfg, open(f, "w"))
+else:
+    sys.exit("unexpected: " + " ".join(a))
