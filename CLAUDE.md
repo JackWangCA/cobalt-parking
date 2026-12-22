@@ -7,7 +7,7 @@
 - Private is the default. The owner chose Tailscale Funnel for their Pi (`setup --funnel`), so keep that working. Never open router ports.
 - The Pi may run other services through Tailscale. Never replace what is already on a port. The default is 8443 because 443 may be another service's, possibly a public one.
 - Keep the address the same. A new address counts as a new app, with empty saved details.
-- Do not test sign-in or registration. Registering creates a real parking permit.
+- Do not test sign-in, registration or cancelling against the real service: they create or end real permits. Use the simulated service in `tests/test_app.mjs`.
 - Never ask for the owner's apartment passcode. They type it into the app on their phone.
 - The repo is public. Never commit names, plates, apartment numbers or passcodes.
 
@@ -20,6 +20,8 @@
 ## Editing the app
 - All interface and logic is in `app/index.html`. `API` calls go straight from the phone to `api.propertyboss.io`, never through the Pi.
 - The Content-Security-Policy tag limits where data can go. Keep it.
-- Saved details are in localStorage under `parking.me`, `parking.permits` and `parking.space`. Keep those names so saved data still loads.
+- Saved details are in localStorage under `parking.me`, `parking.permits`, `parking.guests` and `parking.space`. Keep those names so saved data still loads.
 - The service refuses the apartment's full permit list (401 or 403). This is expected and handled. Don't try to work around it.
 - Registration has only been tested against a simulated service.
+- Guest time is per vehicle: `locations/<id>/vehicles/<plate>/permits/temporary/usage`, the official vehicle page's call. Its real reply hasn't been seen yet.
+- Cancelling copies the official page: `PUT permits/<id>/expires` with the permit's email or phone, offered only when the permit is `cancelable` (not started) or `reclaimable` (active) and has no fees. There is no edit call.

@@ -95,6 +95,10 @@ textarea{width:100%;border:2px solid var(--line);border-radius:14px;padding:10px
 .vrow{display:grid;grid-template-columns:1fr 1.35fr 44px;gap:8px;margin-bottom:8px;animation:pop .35s var(--spring)}.vrow button{padding:0;font-size:22px}
 .err{color:var(--bad);font-weight:600}
 
+#guests{margin:26px 0 14px}.gcar{display:grid;grid-template-columns:1fr 44px;align-items:center;background:var(--card);border-radius:18px;padding:12px 6px 12px 16px;margin-top:10px}.gcar button{padding:0;font-size:22px}.gcar b{letter-spacing:.03em}
+#guest-form{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:12px}
+.acts{display:grid;gap:8px;margin-top:10px}.acts button{background:#11173514}.acts .sure{background:#111735;color:#fff}
+
 /* booking sheet */
 #shade{position:fixed;z-index:8;inset:0;background:#070b1fa6;opacity:0;pointer-events:none;transition:opacity .35s}
 #sheet{position:fixed;z-index:9;left:0;right:0;bottom:0;max-width:480px;margin:auto;height:min(92dvh,780px);background:var(--bg);border-radius:28px 28px 0 0;display:grid;grid-template-rows:auto 1fr auto;transform:translateY(105%);visibility:hidden;transition:transform .5s var(--ease),visibility 0s .5s}
@@ -102,7 +106,7 @@ textarea{width:100%;border:2px solid var(--line);border-radius:14px;padding:10px
 .shead{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;padding:12px 12px 6px;gap:8px}
 .shead button{padding:0;font-size:26px;font-weight:400}.prog{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .prog i{height:6px;border-radius:6px;background:var(--line);overflow:hidden}.prog i::after{content:"";display:block;height:100%;background:var(--main);transform:scaleX(0);transform-origin:left;transition:transform .45s var(--ease)}.prog .on::after{transform:none}
-.steps{overflow:hidden;display:grid;grid-template-columns:repeat(3,100%);transform:none}
+.steps{overflow:clip;min-height:0;display:grid;grid-template-columns:repeat(3,100%);transform:none}
 .steps>section{overflow-y:auto;overscroll-behavior:contain;padding:10px 20px 20px;transform:translateX(calc(var(--step,0)*-100%));transition:transform .5s var(--ease),opacity .3s}
 .steps>section[inert]{opacity:.2}
 .sfoot{padding:12px 20px calc(16px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
@@ -154,6 +158,8 @@ fieldset{border:0;padding:0;margin:0}.chips{display:flex;flex-wrap:wrap;gap:8px}
 
 <main class="tab pad" id="tab-permits">
   <h1>Active permits</h1><div id="live"></div>
+  <section id="guests"><h2>Guest time this month</h2><p class="dim">Each guest vehicle has its own limit.</p><div id="guest-list" aria-live="polite"></div>
+    <form id="guest-form"><input id="guest-check" aria-label="Guest license plate to check" placeholder="Guest plate" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="soft">Check</button></form></section>
   <details id="add"><summary>Add a permit registered elsewhere</summary><form id="add-form">
     <p class="dim">Paste the permit link from your confirmation email or the official permit page.</p>
     <input id="add-link" aria-label="Permit link" placeholder="https://…/p/…" autocomplete="off" autocapitalize="off" spellcheck="false">
@@ -202,7 +208,7 @@ fieldset{border:0;padding:0;margin:0}.chips{display:flex;flex-wrap:wrap;gap:8px}
       <div class="seg" id="seg"><button id="s-now">Start now</button><button id="s-later">Start later</button></div>
       <div class="two" id="later" hidden><select id="day" aria-label="Start day"></select><select id="time" aria-label="Start time"></select></div></section>
     <section><h1 id="q2" tabindex="-1">Check and register</h1><div class="ticket" id="ticket"></div>
-      <fieldset><legend>Vehicle</legend><div class="chips" id="cars"></div><input id="guest-plate" aria-label="Guest license plate" placeholder="Guest license plate" autocomplete="off" autocapitalize="characters" hidden></fieldset>
+      <fieldset><legend>Vehicle</legend><div class="chips" id="cars"></div><input id="guest-plate" aria-label="Guest license plate" placeholder="Guest license plate" autocomplete="off" autocapitalize="characters" hidden><p id="guest-left" role="status" style="margin-top:8px" hidden></p></fieldset>
       <p class="dim" style="margin-top:18px">By registering, you acknowledge and agree to all rules, instructions, limits, and conditions of use. <a id="rules" target="_blank" rel="noopener noreferrer">Building rules</a></p></section>
   </div>
   <div class="sfoot"><button class="big primary" id="go">Next</button></div>
@@ -271,6 +277,7 @@ const signIn=extra=>call('accounts/auth/tokens?viewpoint='+encodeURIComponent(ne
 const list=x=>Array.isArray(x)?x:Object.values(x||{});
 const name=(set,x)=>{const o=typeof x==='string'?(set?.items?.[x]??x):x;return typeof o==='string'?o:o?.display||o?.key||o?.name||''};
 
+const ended=new Set(); /* cancelled here, in case a reply is slow to catch up */
 function readPermits(d){
   return list(d.permits?.items).filter(p=>p&&typeof p==='object').map(p=>({
     id:String(p.id||''),
@@ -278,7 +285,7 @@ function readPermits(d){
     to:p.valid?.max?.datetime||p.valid?.interval?.split('/')[1]||'',
     plate:name({items:{...d.items,...d.vehicles?.items}},p.vehicle), space:name({items:{...d.items,...d.spaces?.items}},p.space),
     kind:p.issued?.policy===KINDS.guest.policy||p.policy?.subject===KINDS.guest.policy?'Guest':p.issued?.policy===KINDS.ev.policy||p.policy?.subject===KINDS.ev.policy?'EV':''
-  })).filter(p=>p.to&&new Date(p.to)>new Date());
+  })).filter(p=>p.to&&new Date(p.to)>new Date()&&!ended.has(p.id));
 }
 /* The service splits one record across replies, so combine them at every level. */
 const isObj=x=>x&&typeof x==='object'&&!Array.isArray(x);
@@ -293,21 +300,51 @@ function current(set,now){
     return (!f||new Date(f)<=now)&&(!t||now<=new Date(t));
   }).map(e=>e[1]).pop();
 }
-function readUsage(d){
-  const now=new Date(d.viewpoint||Date.now()), look=(set,x)=>typeof x==='string'?set?.items?.[x]??{id:x}:x||{};
-  let best=null;
+/* Limits in a reply that belong to one kind of permit: minutes left and minutes allowed. */
+function meters(d,ours,usual,now){
+  const look=(set,x)=>typeof x==='string'?set?.items?.[x]??{id:x}:x||{}, out=[];
   for(const u of list(d.usage?.items)){
     if(!isObj(u)) continue;
     const i=look(d.issuers,u.issuer), l=look(d.limits??d.meters,u.limit), lid=typeof u.limit==='string'?u.limit:l.id;
-    const isEv=[i.subject,i.policy,i.id].includes(KINDS.ev.policy)||lid===EV_METER||/^4 hours per day/i.test(l.display||'');
-    if(!isEv) continue;
-    const cap=minutes(l.value)||minutes(l.time)||240, used=current(u.used,now), avail=current(u.available,now);
+    if(!ours([i.subject,i.policy,i.id],lid,l.display||'')) continue;
+    const cap=minutes(l.value)||minutes(l.time)||usual, used=current(u.used,now), avail=current(u.available,now);
     const b=used===undefined?(u.used||avail===undefined?0:null):length(used), a=length(avail);
     const left=b!=null?cap-b:a;
-    if(left!=null&&(best==null||left<best)) best=left;
+    if(left!=null) out.push({cap,left:Math.max(0,Math.min(cap,left))});
   }
-  return best==null?null:{left:Math.max(0,Math.min(240,best)),day:dayKey(now),at:+now};
+  return out;
 }
+function readUsage(d){
+  const now=new Date(d.viewpoint||Date.now());
+  const all=meters(d,(ids,lid,text)=>ids.includes(KINDS.ev.policy)||lid===EV_METER||/^4 hours per day/i.test(text),240,now);
+  return all.length?{left:Math.min(240,...all.map(m=>m.left)),day:dayKey(now),at:+now}:null;
+}
+/* ---- guest time: the limit is per vehicle, so it is looked up by plate, as the official vehicle page does ---- */
+let guests=load('parking.guests',[]); const guestTime={};
+const pending={}, fresh=p=>guestTime[p]&&!guestTime[p].busy&&!guestTime[p].error&&Date.now()-guestTime[p].at<3e5;
+function addGuest(plate){if(plate&&!guests.includes(plate)){guests=[plate,...guests].slice(0,12);store('parking.guests',guests)}}
+const checkGuest=plate=>pending[plate]??=lookUpGuest(plate).finally(()=>{delete pending[plate]});
+async function lookUpGuest(plate){
+  guestTime[plate]={busy:true,at:Date.now()}; draw();
+  let g, d;
+  try{
+    const now=new Date();
+    d=await call('locations/'+LOC+'/vehicles/'+encodeURIComponent(plate)+'/permits/temporary/usage?'+new URLSearchParams({valid:stamp(new Date(+now-365*864e5))+'/'+stamp(new Date(+now+30*864e5)),viewpoint:stamp(now)}));
+    const all=meters(d,(ids,_,text)=>ids.includes(KINDS.guest.policy)||/^(120 hours|5 days)/i.test(text),7200,now);
+    if(all.length) g=all.reduce((a,b)=>b.cap>a.cap?b:a);
+    else if(isObj(d.usage)&&!list(d.usage.items).length) g={none:true};
+    else throw new Error("The reply didn't include a guest limit.");
+  }catch(e){
+    g=e.status===404?{none:true}:{error:e.status===401||e.status===403?'The parking service refused.':e.message};
+    if(g.error&&!e.network) report({step:'guest time',status:e.status||null,error:g.error.slice(0,160),reply:d&&outline({usage:d.usage,limits:d.limits,meters:d.meters,issuers:d.issuers})});
+  }
+  guestTime[plate]={...g,at:Date.now()}; draw();
+}
+function guestText(plate){
+  const g=guestTime[plate];
+  return !g?'Not checked':g.busy?'Checking…':g.error?"Couldn't check. "+g.error:g.none?'No guest parking on record, so it probably has all 120 hours.':span(g.left)+' of '+span(g.cap)+' left';
+}
+const tight=plate=>guestTime[plate]?.left!=null&&hours()*60>guestTime[plate].left;
 /* Layout of a reply with ids, names, plates, dates and tokens masked, for troubleshooting. */
 function outline(x,d=0){
   if(d>8) return '…';
@@ -325,7 +362,10 @@ async function onePermit(id){
   const raw=d.permits?.items?.[id]||list(d.permits?.items).find(p=>p?.id===id);
   if(!raw) throw new Error("The service didn't return that permit.");
   if(!(raw.valid?.max?.datetime||raw.valid?.interval?.split('/')[1])) throw new Error("I couldn't read that permit's end time.");
-  return readPermits({...d,permits:{items:{[id]:{...raw,id}}}})[0]||null;
+  if(raw.expired||raw.cancelled) return null;
+  const p=readPermits({...d,permits:{items:{[id]:{...raw,id}}}})[0]||null;
+  /* The official page's own rule for showing its Cancel button. */
+  return p&&{...p,can:!list(d.fees?.items).some(f=>f?.subject===id)&&!!(new Date(p.from)>new Date()?raw.cancelable:raw.reclaimable)};
 }
 const fill=(a,b)=>({...a,...Object.fromEntries(Object.entries(b).filter(([,v])=>v))});
 /* When the full list is refused, bring the permits this app already knows about up to date. */
@@ -398,7 +438,7 @@ async function register(){
     if(!id) throw Object.assign(new Error('No permit came back.'),{network:true});
     const got=readPermits(d).find(p=>p.id===id)||{}, st=startAt();
     const p={id,from:got.from||st.toISOString(),to:got.to||new Date(+st+h*36e5).toISOString(),plate,space:space[kind],kind:kind==='ev'?'EV':'Guest'};
-    permits=[...permits.filter(x=>x.id!==id),p]; store('parking.permits',permits);
+    permits=[...permits.filter(x=>x.id!==id),p]; store('parking.permits',permits); if(kind==='guest'){addGuest(plate);delete guestTime[plate]}
     let mail='';
     if(me.send) mail=await call('send?'+new URLSearchParams({container:id,to:me.email,viewpoint:new Date().toISOString()}),{method:'POST'}).then(()=>' Confirmation sent to your email.',()=>" The confirmation email didn't send, but the permit is registered.");
     usage=null; const good='Registered '+plate+' in space '+p.space+' until '+when(new Date(p.to))+'.'+mail;
@@ -407,6 +447,53 @@ async function register(){
   }catch(e){
     say(sent&&e.network?"I couldn't confirm whether that went through. Press Refresh and check for the permit before trying again.":e.message,true);
   }finally{busy=false;draw()}
+}
+
+/* ---- cancelling: the service has no edit, so a change is a cancel and a new booking ---- */
+async function cancelPermit(p){
+  const to=me.email||me.tel;
+  if(!to){openSettings('Add the email or phone you registered the permit with. The service needs it to cancel.');return false}
+  try{
+    await call('permits/'+encodeURIComponent(p.id)+'/expires?'+new URLSearchParams({viewpoint:new Date().toISOString(),_method:'PUT',permit:p.id,to}),{method:'PUT'});
+  }catch(e){
+    say(e.network?"I couldn't confirm whether that was cancelled. Check the permit again before booking another.":e.status===401||e.status===403?'The service refused. The email in My details has to match the one on the permit.':e.message,true);
+    return false;
+  }
+  if(await onePermit(p.id).catch(()=>null)){say('The service still shows this permit as active. Check it on the official page.',true);return false}
+  ended.add(p.id); permits=permits.filter(x=>x.id!==p.id); store('parking.permits',permits);
+  delete guestTime[clean(p.plate)]; usage=null; draw(); return true;
+}
+function rebook(p,k){
+  const now=Date.now(), start=new Date(p.from), ahead=+start>now, want=Math.round((new Date(p.to)-(ahead?start:now))/36e5);
+  openSheet(k); if(!sheet) return;
+  if(KINDS[k].spaces.includes(+p.space)) space[k]=String(p.space);
+  if(k==='guest') $('guest-plate').value=p.plate; else car=Math.max(0,me.cars.findIndex(c=>c.plate===clean(p.plate)));
+  const stops=KINDS[k].stops; pick[k]=stops.reduce((b,x,i)=>Math.abs(x-want)<Math.abs(stops[b]-want)?i:b,0);
+  if(ahead){
+    fillDays(); const t=start.toLocaleTimeString('en-GB',{timeZone:TZ,hour:'2-digit',minute:'2-digit'}), has=(s,v)=>[...$(s).options].some(o=>o.value===v);
+    if(has('day',dayKey(start))&&has('time',t)){$('day').value=dayKey(start);$('time').value=t;later=true}
+  }
+  draw();
+}
+function manage(p){
+  const box=el('div',null,{className:'acts'});
+  const idle=()=>box.replaceChildren(el('button','Cancel or change',{onclick:look}));
+  async function look(e){
+    e.target.disabled=true; e.target.textContent='Checking…'; let n;
+    try{n=await onePermit(p.id)}catch(x){idle();return say(x.status===401||x.status===403?'The service refused access to that permit.':x.message,true)}
+    if(!n){permits=permits.filter(x=>x.id!==p.id);store('parking.permits',permits);draw();return say('That permit has already ended.')}
+    if(!n.can) return box.replaceChildren(el('p',"The parking service doesn't allow this permit to be cancelled online. Ask the leasing office."));
+    const k=p.kind==='EV'?'ev':p.kind==='Guest'?'guest':'';
+    const run=again=>async()=>{
+      for(const b of box.querySelectorAll('button')) b.disabled=true;
+      if(!await cancelPermit(p)) return idle();
+      if(again){refresh();rebook(p,k)}
+      else{if(me.tenant&&pass) await refresh();say('Cancelled '+p.plate+'.')}
+    };
+    box.replaceChildren(el('p','Cancel parking for '+p.plate+(p.space?' in space '+p.space:'')+'?'+(k?" Permits can't be edited, so rebooking cancels this one first. You have no permit until you register the new one.":'')),
+      el('button','Cancel permit',{className:'sure',onclick:run(false)}),...(k?[el('button','Cancel and rebook',{onclick:run(true)})]:[]),el('button','Keep it',{onclick:idle}));
+  }
+  idle(); return box;
 }
 
 /* ---- screen ---- */
@@ -452,11 +539,21 @@ let liveKey=null, timers=[];
 function permitCard(p,link){
   const box=el('div',null,{className:'live'}),label=el('span'),big=el('strong'),track=el('div',null,{className:'track'}),fillBar=el('i');track.append(fillBar);
   box.append(label,big,track,el('div',[p.plate,p.space&&'space '+p.space,'until '+when(new Date(p.to))].filter(Boolean).join(' · ')));
-  if(link) box.append(el('a','Open permit to manage it',{href:SITE+'p/'+encodeURIComponent(p.id),target:'_blank',rel:'noopener noreferrer'}));
+  if(link) box.append(manage(p),el('a','Open the official page',{href:SITE+'p/'+encodeURIComponent(p.id),target:'_blank',rel:'noopener noreferrer'}));
   const tick=()=>{const n=Date.now(),from=+new Date(p.from)||n,to=+new Date(p.to),wait=from>n,ms=Math.max(0,(wait?from:to)-n),z=v=>String(v).padStart(2,'0');
     label.textContent=(wait?'Starts in':'Time left')+(p.kind?' · '+p.kind:'');big.textContent=Math.floor(ms/36e5)+':'+z(Math.floor(ms/6e4)%60)+':'+z(Math.floor(ms/1e3)%60);fillBar.style.transform='scaleX('+(wait?1:Math.min(1,ms/Math.max(1,to-from)))+')'};
   tick(); timers.push(tick); return box;
 }
+let guestKey;
+function drawGuests(){
+  for(const p of permits) if(p.kind==='Guest') addGuest(clean(p.plate));
+  const key=JSON.stringify(guests.map(p=>[p,guestText(p)])); if(key===guestKey) return; guestKey=key;
+  $('guest-list').replaceChildren(...guests.map(p=>{
+    const r=el('div',null,{className:'gcar'}),t=el('div'),x=el('button','×',{type:'button'}); x.setAttribute('aria-label','Remove '+p+' from this list');
+    x.onclick=()=>{guests=guests.filter(g=>g!==p);store('parking.guests',guests);draw()};
+    t.append(el('b',p),el('div',guestText(p),{className:'dim'})); r.append(t,x); return r}));
+}
+const checkGuests=()=>guests.filter(p=>!fresh(p)).forEach(checkGuest);
 function drawLive(){
   const n=Date.now(), keep=permits.filter(p=>new Date(p.to)>n).sort((a,b)=>new Date(a.to)-new Date(b.to)), key=JSON.stringify(keep);
   if(key===liveKey) return timers.forEach(t=>t());
@@ -532,10 +629,12 @@ function drawSheet(){
   drawDial();
   const ev=kind==='ev', st=startAt(), rows=[['Permit',ev?'EV parking':'Overnight guest'],['Space',space[kind]||'Not chosen'],['Starts',later?when(st):'Now'],['Ends',when(new Date(+st+hours()*36e5))]];
   $('ticket').replaceChildren(...rows.map(([a,b])=>{const r=el('div');r.append(el('span',a,{className:'dim'}),el('b',b));return r}));
-  $('cars').hidden=!ev; $('guest-plate').hidden=ev;
-  $('cars').replaceChildren(...(me.cars.length?me.cars.map((c,i)=>{const b=el('button',c.plate);b.setAttribute('aria-pressed',i===car);b.onclick=()=>{car=i;draw()};return b}):[el('button','Add my vehicle',{onclick:()=>openSettings()})]));
+  const gp=ev?'':currentPlate();
+  $('cars').hidden=!ev&&!guests.length; $('cars').style.marginBottom=ev?'':'10px'; $('guest-plate').hidden=ev; $('guest-left').hidden=ev||!guestTime[gp];
+  $('guest-left').className=tight(gp)?'err':'dim'; $('guest-left').textContent=gp?guestText(gp)+(tight(gp)?". That's less than this booking, so it will probably be blocked.":''):'';
+  $('cars').replaceChildren(...(!ev?guests.map(p=>{const b=el('button',p);b.setAttribute('aria-pressed',p===gp);b.onclick=()=>{$('guest-plate').value=p;draw();if(!fresh(p))checkGuest(p)};return b}):me.cars.length?me.cars.map((c,i)=>{const b=el('button',c.plate);b.setAttribute('aria-pressed',i===car);b.onclick=()=>{car=i;draw()};return b}):[el('button','Add my vehicle',{onclick:()=>openSettings()})]));
   $('go').disabled=busy||(step===0&&!space[kind]); $('go').classList.toggle('busy',busy);
-  $('go').textContent=busy?'Registering…':step<2?'Next':'Register for '+span(hours()*60);
+  $('go').textContent=busy?(checking?'Checking guest time…':'Registering…'):step<2?'Next':(!ev&&tight(gp)?'Register anyway for ':'Register for ')+span(hours()*60);
 }
 function openSheet(k){
   if(!me.tenant||!pass) return openSettings('Add your apartment and passcode first.');
@@ -548,7 +647,14 @@ const focusStep=()=>$('q'+step).focus({preventScroll:true});
 const move=n=>{step=n;if(n===1){frac=0;paintDial(0)}say('');draw();focusStep()};
 $('t-ev').onclick=()=>openSheet('ev'); $('t-guest').onclick=()=>openSheet('guest');
 $('shade').onclick=$('close').onclick=closeSheet; $('back').onclick=()=>move(step-1);
-$('go').onclick=()=>step<2?move(step+1):register();
+let checking=false;
+$('guest-plate').oninput=()=>draw(); $('guest-plate').onchange=()=>{const p=currentPlate();if(p&&!busy&&!fresh(p))checkGuest(p)};
+$('go').onclick=async()=>{
+  if(step<2) return move(step+1);
+  const p=kind==='guest'?currentPlate():'';
+  if(p&&!busy&&!fresh(p)){busy=checking=true;await checkGuest(p);busy=checking=false;draw();if(tight(p))return}
+  register();
+};
 addEventListener('keydown',e=>{if(e.key==='Escape'&&sheet&&$('done').hidden) closeSheet()});
 $('s-now').onclick=()=>{later=false;draw()}; $('s-later').onclick=()=>{fillDays();later=true;draw()};
 $('day').onchange=$('time').onchange=()=>draw();
@@ -565,14 +671,15 @@ function celebrate(p,text){
 /* ---- tabs ---- */
 const TABS=['park','permits','me'];
 function go(t){
-  if(t!==tab){$('app').style.setProperty('--dir',TABS.indexOf(t)>TABS.indexOf(tab)?1:-1);tab=t;scrollTo(0,0);if(t==='me') fillForm()}
+  if(t!==tab){$('app').style.setProperty('--dir',TABS.indexOf(t)>TABS.indexOf(tab)?1:-1);tab=t;scrollTo(0,0);if(t==='me') fillForm();if(t==='permits') checkGuests()}
   for(const x of TABS) $('tab-'+x).classList.toggle('on',x===t);
   document.querySelectorAll('nav button').forEach(b=>b.dataset.tab===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
   document.querySelector('nav div').style.setProperty('--at',TABS.indexOf(t));
 }
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{$('f-err').textContent='';go(b.dataset.tab)});
+$('guest-form').onsubmit=e=>{e.preventDefault();const p=clean($('guest-check').value);if(!p)return;$('guest-check').value='';addGuest(p);checkGuest(p)};
 $('refresh').onclick=()=>{say('');refresh()};
-function draw(){drawBalance();drawLive();if(sheet)drawSheet()}
+function draw(){drawBalance();drawLive();drawGuests();if(sheet)drawSheet()}
 
 function fillDays(){
   const old=$('day').value, days=range(0,5).map(i=>new Date(Date.now()+i*864e5));
@@ -597,7 +704,7 @@ function fillForm(){
 function openSettings(why=''){closeSheet();go('me');$('f-err').textContent=why;if(why)$('f-err').scrollIntoView({block:'center'})}
 $('add-car').onclick=()=>{$('f-cars').append(carRow());$('f-cars').lastChild.firstChild.focus()};
 $('erase').onclick=()=>{
-  if($('erase').dataset.sure){for(const k of ['me','permits','space'])try{localStorage.removeItem('parking.'+k)}catch{}location.reload()}
+  if($('erase').dataset.sure){for(const k of ['me','permits','space','guests'])try{localStorage.removeItem('parking.'+k)}catch{}location.reload()}
   else{$('erase').dataset.sure=1;$('erase').textContent='Press again to erase';setTimeout(()=>{delete $('erase').dataset.sure;$('erase').textContent='Erase my details'},4000)}
 };
 $('form').onsubmit=e=>{

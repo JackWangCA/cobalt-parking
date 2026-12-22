@@ -4,6 +4,8 @@ A phone app for registering EV and guest parking and seeing the time left. It is
 
 It is served over HTTPS with [Tailscale](https://tailscale.com): either only on your own Tailscale network (the default), or on the public internet with Tailscale Funnel.
 
+It also shows guest time left per vehicle, and can cancel a permit or cancel and rebook it.
+
 ## Install on a Raspberry Pi
 
 ```

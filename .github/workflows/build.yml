@@ -12,6 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 tests/test_cli.py
+      - run: npm install --no-save --no-package-lock playwright-core@1.66.1 && node tests/test_app.mjs
       - run: shellcheck install.sh packaging/build-deb.sh packaging/prerm
       - run: packaging/build-deb.sh "$([ "$GITHUB_REF_TYPE" = tag ] && echo "${GITHUB_REF_NAME#v}" || echo "0.0.0+$GITHUB_RUN_NUMBER")"
       - uses: actions/upload-artifact@v4
