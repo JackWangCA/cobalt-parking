@@ -25,3 +25,6 @@
 - Registration has only been tested against a simulated service.
 - Guest time is per vehicle: `locations/<id>/vehicles/<plate>/permits/temporary/usage`, the official vehicle page's call. Its real reply hasn't been seen yet.
 - Cancelling copies the official page: `PUT permits/<id>/expires` with the permit's email or phone, offered only when the permit is `cancelable` (not started) or `reclaimable` (active) and has no fees. There is no edit call.
+- The time picker only offers bookable times. From the service's own policy data (December 2026): guest parking is closed 9 AM to 10 PM every day, EV is 4 hours per calendar day, the shortest stay is 1 hour, and starts can be up to 144 hours ahead.
+- The official form only offers whole-hour lengths. The app also sends half hours (`PT7H30M`), which the real service hasn't been seen to accept yet.
+- Every car drawn in the garage is the owner's: yellow for their own, white for a guest. Don't add decorative cars.
