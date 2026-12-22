@@ -38,7 +38,7 @@ async function run(name,opt,fn){
     return json({},200);
   });
   const known=Object.values(db.permits).map(p=>({id:p.id,from:p.valid.min.datetime,to:p.valid.max.datetime,plate:p.vehicle,space:p.space,kind:p.issued.policy===EV?'EV':'Guest'}));
-  await page.addInitScript(([k,g,c])=>{if(sessionStorage.seeded)return;sessionStorage.seeded=1;localStorage['parking.me']=JSON.stringify({tenant:'1',cars:[{plate:'MYEV1',about:''}],name:'n',email:'me@example.com',tel:'5',send:false,keep:true,pass:'p'});localStorage['parking.permits']=JSON.stringify(k);localStorage['parking.guests']=JSON.stringify(g);if(c)localStorage['parking.me']=localStorage['parking.me'].replace(/"cars":\[.*?\]/,'"cars":[]')},[known,opt.guests||[],opt.noCars]);
+  await page.addInitScript(([k,g,c])=>{if(sessionStorage.seeded)return;sessionStorage.seeded=1;localStorage['parking.me']=JSON.stringify({tenant:'1',cars:[{plate:'MYEV1',about:''},{plate:'MYCAR2',about:''}],name:'n',email:'me@example.com',tel:'5',send:false,keep:true,pass:'p'});localStorage['parking.permits']=JSON.stringify(k);localStorage['parking.guests']=JSON.stringify(g);if(c)localStorage['parking.me']=localStorage['parking.me'].replace(/"cars":\[.*?\]/,'"cars":[]')},[known,opt.guests||[],opt.noCars]);
   await page.goto(URL_); await page.getByText(opt.first||'3 hours',{exact:true}).waitFor();
   try{await fn({page,calls,db,cancels:()=>calls.filter(c=>c.method==='PUT'),registers:()=>calls.filter(c=>c.method==='POST'&&c.path.endsWith('/permits/temporary'))});assert.deepEqual(errors,[]);console.log('ok   '+name)}
   catch(e){failed++;console.log('FAIL '+name+'\n'+e.message+'\n'+errors.join('\n'))}
@@ -105,6 +105,19 @@ run('EV start keeps the end within 4 hours',{},async({page})=>{
   await page.locator('#s-less').click(); assert.match(await text(page,'#ends'),/Fri 1:00.AM/); assert.equal(await text(page,'#hours'),'2.5');
   await drag(page,'.g-start',[9,7]); assert.match(await text(page,'#starts'),/Thu 7:00.PM/); assert.equal(await text(page,'#hours'),'4'); assert.match(await text(page,'#ends'),/Thu 11:00.PM/);
 }),
+run('guest booking offers every saved car',{guests:['GST1']},async({page,registers})=>{
+  await openWhen(page,'guest',12); await page.locator('#go').click(); const chip=n=>page.locator('#cars button',{hasText:n}), on=()=>page.locator('#cars [aria-pressed=true]').allTextContents();
+  assert.deepEqual(await page.locator('#cars button').allTextContents(),['GST1','MYEV1','MYCAR2']);
+  await chip('MYEV1').click(); assert.deepEqual(await on(),['MYEV1']); await chip('MYCAR2').click(); assert.deepEqual(await on(),['MYCAR2']); assert.equal(await page.locator('#guest-own').isVisible(),true); await shot(page,'guest-cars');
+  await page.locator('#guest-plate').click(); await page.keyboard.press('End'); await page.keyboard.type('X'); assert.deepEqual(await on(),[]); await chip('GST1').click(); assert.deepEqual(await on(),['GST1']); assert.equal(await page.locator('#guest-own').isVisible(),false);
+  await chip('MYCAR2').click(); await page.locator('#go').click(); await has(page,"You're parked"); assert.equal(body(registers()[0]).vehicle,'MYCAR2');
+}),
+run('EV booking switches between two cars',{},async({page,registers})=>{
+  await openWhen(page,'ev',13); await page.locator('#go').click(); assert.deepEqual(await page.locator('#cars button').allTextContents(),['MYEV1','MYCAR2']); await page.locator('#cars button').nth(1).click(); await page.locator('#go').click(); await has(page,"You're parked"); assert.equal(body(registers()[0]).vehicle,'MYCAR2');
+}),
+run('empty permits list leads to adding one',{permits:{},},async({page,db})=>{
+  await tab(page,'permits'); await shot(page,'empty'); db.permits.abcdefghij1=permit('abcdefghij1',{}); await page.getByRole('button',{name:'Add an existing permit'}).click(); await page.keyboard.type('https://x.example/p/abcdefghij1'); await page.keyboard.press('Enter'); await page.locator('#live').getByText('GUEST01').waitFor();
+}),
 run('EV stops at the time left',{now:Date.parse('2026-12-22T22:10:00Z'),evUsed:2.5,first:'1 h 30 min'},async({page,registers})=>{
   await openWhen(page,'ev',13); assert.equal(await text(page,'#hours'),'1.5'); await drag(page,'.g-end',[4,6,8]); assert.equal(await text(page,'#hours'),'1.5'); await has(page,'That is all of the 1 h 30 min left today.'); await shot(page,'ev-now');
   await page.locator('#days button',{hasText:'Thu'}).click(); await drag(page,'.g-end',[4,6,8,9]); assert.equal(await text(page,'#hours'),'4');
@@ -139,7 +152,7 @@ run('books when there is time or the check fails',{guest:{AAA1111:10,BBB2222:{st
 }),
 run('cancels a permit',{permits:{p1:permit('p1',{})}},async({page,cancels})=>{
   await tab(page,'permits'); await page.getByRole('button',{name:'Cancel or change'}).click(); await page.getByRole('button',{name:'Keep it'}).click(); assert.equal(cancels().length,0);
-  await page.getByRole('button',{name:'Cancel or change'}).click(); await page.getByRole('button',{name:'Cancel permit'}).click(); await has(page,'Cancelled GUEST01.'); await has(page,'Nothing parked right now');
+  await page.getByRole('button',{name:'Cancel or change'}).click(); await page.getByRole('button',{name:'Cancel permit'}).click(); await has(page,'Cancelled GUEST01.'); await has(page,'No permits saved here');
   const [c]=cancels(); assert.equal(cancels().length,1); assert.equal(c.path,'/v1/permits/p1/expires'); assert.deepEqual({to:c.query.to,permit:c.query.permit,_method:c.query._method},{to:'me@example.com',permit:'p1',_method:'PUT'});
 }),
 run('rebooks with the same details',{permits:{p1:permit('p1',{valid:{min:{datetime:at(24)},max:{datetime:at(32.5)}}})},guest:{GUEST01:20}},async({page,cancels,registers})=>{

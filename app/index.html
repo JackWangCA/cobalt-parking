@@ -84,7 +84,7 @@ nav [aria-current=page]{color:var(--main)}
 .checking #left-value{animation:lamp 1s ease-in-out infinite}
 
 /* permits and details */
-#live{display:grid;gap:12px;margin:18px 0}.empty{text-align:center;padding:24px 16px;background:var(--card);border-radius:22px}
+#live{display:grid;gap:12px;margin:18px 0}.empty button{background:var(--bg);margin-top:12px}.empty{text-align:center;padding:24px 16px;background:var(--card);border-radius:22px}
 details{border-top:1px solid var(--line);padding:6px 0}summary{min-height:48px;display:flex;align-items:center;justify-content:space-between;font-weight:650;cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
 summary::after{content:"+";font-size:24px;font-weight:400;transition:transform .3s var(--spring)}details[open] summary::after{transform:rotate(45deg)}
 details form,details>div{display:grid;gap:10px;padding-bottom:14px}
@@ -216,7 +216,7 @@ fieldset{border:0;padding:0;margin:0}.chips{display:flex;flex-wrap:wrap;gap:8px}
         <div><span class="dim">Ends</span><b id="ends"></b><button id="less" aria-label="End 30 minutes earlier">−</button><button id="more" aria-label="End 30 minutes later">+</button></div></div>
       <p id="warn" class="dim" role="status"></p></section>
     <section><h1 id="q2" tabindex="-1">Check and register</h1><div class="ticket" id="ticket"></div>
-      <fieldset><legend>Vehicle</legend><div class="chips" id="cars"></div><input id="guest-plate" aria-label="Guest license plate" placeholder="Guest license plate" autocomplete="off" autocapitalize="characters" hidden><p id="guest-left" role="status" style="margin-top:8px" hidden></p></fieldset>
+      <fieldset><legend>Vehicle</legend><div class="chips" id="cars"></div><input id="guest-plate" aria-label="Guest license plate" placeholder="Guest license plate" autocomplete="off" autocapitalize="characters" hidden><p id="guest-own" class="dim" style="margin-top:8px" hidden>This car is saved in your details. The building doesn't allow resident vehicles on guest permits, so only pick it if it belongs to a visitor.</p><p id="guest-left" role="status" style="margin-top:8px" hidden></p></fieldset>
       <p class="dim" style="margin-top:18px">By registering, you acknowledge and agree to all rules, instructions, limits, and conditions of use. <a id="rules" target="_blank" rel="noopener noreferrer">Building rules</a></p></section>
   </div>
   <div class="sfoot"><button class="big primary" id="go">Next</button></div>
@@ -624,7 +624,7 @@ function drawLive(){
   const first=keep.find(p=>!(new Date(p.from)>n));
   $('now').replaceChildren(...(keep[0]?[permitCard(first||keep[0])]:[])); $('now').hidden=!keep.length;
   if(keep.length) $('live').replaceChildren(...keep.map(p=>permitCard(p,true)));
-  else{const e=el('div',null,{className:'empty'});e.append(el('h2','Nothing parked right now'),el('p','Permits you register here show up with a countdown.',{className:'dim'}));$('live').replaceChildren(e)}
+  else{const e=el('div',null,{className:'empty'});e.append(el('h2','No permits saved here'),el('p',"The parking service doesn't share your full list, so this app only shows permits you register in it or add by link.",{className:'dim'}),el('button','Add an existing permit',{type:'button',onclick:()=>{$('add').open=true;$('add-link').focus()}}));$('live').replaceChildren(e)}
 }
 
 /* ---- clock: the ring is the stay itself. Either end can be dragged, and stops where the rules do ---- */
@@ -713,7 +713,7 @@ $('clock').onpointermove=e=>{
 $('clock').onpointerup=$('clock').onpointercancel=()=>{if(drag){drag=null;draw()}};
 
 /* ---- booking sheet ---- */
-let bayKind;
+let bayKind, chipsShown;
 function drawBays(){
   if(bayKind!==kind){bayKind=kind;$('spaces').replaceChildren(...KINDS[kind].spaces.map(s=>{const b=el('button'),t=el('span',s);b.dataset.s=s;b.append(t);b.onclick=()=>{space[kind]=String(s);store('parking.space',space);buzz(8);draw()};return b}))}
   for(const b of $('spaces').children) b.setAttribute('aria-pressed',b.dataset.s===space[kind]);
@@ -728,9 +728,19 @@ function drawSheet(){
   const ev=kind==='ev', st=startAt(), rows=[['Permit',ev?'EV parking':'Overnight guest'],['Space',space[kind]||'Not chosen'],['Starts',later?when(st):'Now'],['Ends',when(endAt())],['Length',span(len)]];
   $('ticket').replaceChildren(...rows.map(([a,b])=>{const r=el('div');r.append(el('span',a,{className:'dim'}),el('b',b));return r}));
   const gp=ev?'':currentPlate();
-  $('cars').hidden=!ev&&!guests.length; $('cars').style.marginBottom=ev?'':'10px'; $('guest-plate').hidden=ev; $('guest-left').hidden=ev||!guestTime[gp];
+  /* guest plates first, then saved cars, since a visitor's car may be saved in Details */
+  const own=me.cars.map(c=>c.plate), plates=ev?own:[...new Set([...guests,...own])], chosen=ev?own[car]:gp;
+  $('cars').hidden=!ev&&!plates.length; $('cars').style.marginBottom=ev?'':'10px'; $('guest-own').hidden=ev||!own.includes(gp); $('guest-plate').hidden=ev; $('guest-left').hidden=ev||!guestTime[gp];
   $('guest-left').className=tight(gp)?'err':'dim'; $('guest-left').textContent=gp?guestText(gp)+(tight(gp)?". That's less than this booking, so it will probably be blocked.":''):'';
-  $('cars').replaceChildren(...(!ev?guests.map(p=>{const b=el('button',p);b.setAttribute('aria-pressed',p===gp);b.onclick=()=>{$('guest-plate').value=p;draw();if(!fresh(p))checkGuest(p)};return b}):me.cars.length?me.cars.map((c,i)=>{const b=el('button',c.plate);b.setAttribute('aria-pressed',i===car);b.onclick=()=>{car=i;draw()};return b}):[el('button','Add my vehicle',{onclick:()=>openSettings()})]));
+  /* rebuilt only when the list changes: replacing a button mid-tap loses the tap */
+  const chipKey=JSON.stringify([kind,plates]);
+  if(chipKey!==chipsShown){
+    chipsShown=chipKey;
+    $('cars').replaceChildren(...(ev&&!plates.length?[el('button','Add my vehicle',{type:'button',onclick:()=>openSettings()})]:plates.map((p,i)=>{
+      const b=el('button',p,{type:'button'}); b.dataset.plate=p;
+      b.onclick=()=>{if(ev) car=i; else{$('guest-plate').value=p;if(!fresh(p))checkGuest(p)} draw()}; return b})));
+  }
+  for(const b of $('cars').children) if(b.dataset.plate) b.setAttribute('aria-pressed',b.dataset.plate===chosen);
   $('go').disabled=busy||(step===0&&!space[kind]); $('go').classList.toggle('busy',busy);
   $('go').textContent=busy?(checking?'Checking guest time…':'Registering…'):step<2?'Next':(!ev&&tight(gp)?'Register anyway for ':'Register for ')+span(len);
 }
