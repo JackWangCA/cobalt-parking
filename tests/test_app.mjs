@@ -87,6 +87,11 @@ run('guest after midnight stays in the same night',{now:Date.parse('2026-12-23T1
   await openWhen(page,'guest',12); assert.match(await text(page,'#ends'),/8:40.AM/); assert.equal(await text(page,'#hours'),'6.5');
   await page.locator('#days button').nth(1).click(); assert.match(await text(page,'#days'),/Tonight22/); assert.match(await text(page,'#starts'),/2:30.AM/);
 }),
+run('guest starting at 1 AM stops at 9 AM',{now:Date.parse('2026-12-23T09:00:00Z')},async({page})=>{
+  await openWhen(page,'guest',12); await drag(page,'.g-end',[9,10,11,12,2]); assert.match(await text(page,'#ends'),/^(8:30|9:00).AM$/); assert.equal(await page.locator('#more').isDisabled(),true);
+  await page.locator('#days button',{hasText:'Wed'}).click(); for(let i=0;i<48&&!/1:00.AM/.test(await text(page,'#starts'));i++) await page.locator(/PM/.test(await text(page,'#starts'))?'#s-more':'#s-less').click();
+  assert.match(await text(page,'#starts'),/Thu 1:00.AM/); await drag(page,'.g-end',[9,10,11,12,2]); assert.equal(await text(page,'#hours'),'8'); assert.match(await text(page,'#ends'),/Thu 9:00.AM/); assert.equal(await page.locator('#more').isDisabled(),true);
+}),
 run('EV stops at the time left',{now:Date.parse('2026-12-22T22:10:00Z'),evUsed:2.5,first:'1 h 30 min'},async({page,registers})=>{
   await openWhen(page,'ev',13); assert.equal(await text(page,'#hours'),'1.5'); await drag(page,'.g-end',[4,6,8]); assert.equal(await text(page,'#hours'),'1.5'); await has(page,'That is all of the 1 h 30 min left today.'); await shot(page,'ev-now');
   await page.locator('#days button',{hasText:'Thu'}).click(); await drag(page,'.g-end',[4,6,8,9]); assert.equal(await text(page,'#hours'),'4');

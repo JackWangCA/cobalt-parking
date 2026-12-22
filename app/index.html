@@ -662,7 +662,7 @@ function drawClock(){
     dayKeyShown=key; const today=dayKey(new Date());
     const cell=(top,num,on,go,off)=>{const b=el('button',null,{type:'button',disabled:!!off,onclick:go});b.append(el('span',top),el('b',num));b.setAttribute('aria-pressed',on);return b};
     $('days').replaceChildren(cell('Start','Now',!later,()=>{later=false;draw()},!now),...days.map(d=>{
-      const at=new Date(d+'T12:00:00Z'), name=d===today?(kind==='guest'?'Tonight':'Today'):d<today?'Tonight':at.toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short'});
+      const at=new Date(d+'T12:00:00Z'), name=kind==='ev'&&d===today?'Today':kind==='guest'&&d===(days[0]<today?days[0]:today)?'Tonight':at.toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short'});
       return cell(name,String(at.getUTCDate()),later&&d===day,()=>{
         /* keep the same time of day on the new date */
         const list=slots(kind,d), t=time24(startAt()); later=true; day=d; start=list.find(x=>time24(new Date(x))===t)??list[0]; buzz(8); draw()})}));
