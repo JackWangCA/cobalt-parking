@@ -92,6 +92,19 @@ run('guest starting at 1 AM stops at 9 AM',{now:Date.parse('2026-12-23T09:00:00Z
   await page.locator('#days button',{hasText:'Wed'}).click(); for(let i=0;i<48&&!/1:00.AM/.test(await text(page,'#starts'));i++) await page.locator(/PM/.test(await text(page,'#starts'))?'#s-more':'#s-less').click();
   assert.match(await text(page,'#starts'),/Thu 1:00.AM/); await drag(page,'.g-end',[9,10,11,12,2]); assert.equal(await text(page,'#hours'),'8'); assert.match(await text(page,'#ends'),/Thu 9:00.AM/); assert.equal(await page.locator('#more').isDisabled(),true);
 }),
+run('moving the start leaves the end alone',{},async({page})=>{
+  const watch=()=>page.evaluate(()=>{window.seen=new Set();const g=document.querySelector('.g-end'),n=()=>seen.add(g.getAttribute('transform').replace(/-?[\d.]+/g,x=>Math.round(x)));n();window.eye?.disconnect();window.eye=new MutationObserver(n);eye.observe(g,{attributes:true})}), spots=()=>page.evaluate(()=>[...seen]);
+  await openWhen(page,'guest',12); await page.locator('#days button',{hasText:'Wed'}).click(); await drag(page,'.g-end',[7,8,9,10]); await page.waitForTimeout(400); assert.match(await text(page,'#ends'),/Thu 9:00.AM/);
+  await watch(); await drag(page,'.g-start',[11,12,1,2,3,2,1,12,11,10]); await page.waitForTimeout(400); assert.equal((await spots()).length,1); assert.match(await text(page,'#starts'),/Wed 10:00.PM/); assert.equal(await text(page,'#hours'),'11');
+  for(const n of ['more','more','less']){await page.locator('#s-'+n).click();await page.waitForTimeout(350)} assert.equal((await spots()).length,1); assert.match(await text(page,'#ends'),/Thu 9:00.AM/); assert.equal(await text(page,'#hours'),'10.5');
+  await drag(page,'.g-end',[8,6,5]); await page.waitForTimeout(400); await watch(); await drag(page,'.g-start',[12,1,3,1,12]); await page.waitForTimeout(400); assert.equal((await spots()).length,1); assert.match(await text(page,'#ends'),/Thu 5:00.AM/); assert.equal(await text(page,'#hours'),'5');
+  await drag(page,'.g-start',[2,4,6]); assert.match(await text(page,'#starts'),/Thu 6:00.AM/); assert.match(await text(page,'#ends'),/Thu 7:00.AM/);
+}),
+run('EV start keeps the end within 4 hours',{},async({page})=>{
+  await openWhen(page,'ev',13); await page.locator('#days button',{hasText:'Thu'}).click(); assert.match(await text(page,'#ends'),/Fri 1:00.AM/);
+  await page.locator('#s-less').click(); assert.match(await text(page,'#ends'),/Fri 1:00.AM/); assert.equal(await text(page,'#hours'),'2.5');
+  await drag(page,'.g-start',[9,7]); assert.match(await text(page,'#starts'),/Thu 7:00.PM/); assert.equal(await text(page,'#hours'),'4'); assert.match(await text(page,'#ends'),/Thu 11:00.PM/);
+}),
 run('EV stops at the time left',{now:Date.parse('2026-12-22T22:10:00Z'),evUsed:2.5,first:'1 h 30 min'},async({page,registers})=>{
   await openWhen(page,'ev',13); assert.equal(await text(page,'#hours'),'1.5'); await drag(page,'.g-end',[4,6,8]); assert.equal(await text(page,'#hours'),'1.5'); await has(page,'That is all of the 1 h 30 min left today.'); await shot(page,'ev-now');
   await page.locator('#days button',{hasText:'Thu'}).click(); await drag(page,'.g-end',[4,6,8,9]); assert.equal(await text(page,'#hours'),'4');

@@ -682,7 +682,8 @@ function drawClock(){
   if(!drag) glideClock(clockTarget());
 }
 const setLen=m=>{const v=Math.max(LEAST,Math.min(longest(kind,startAt()),m));if(v!==len){len=v;buzz(8);draw()}};
-const setStart=i=>{if(!later)return;const all=slots(kind,day),v=all[Math.max(0,Math.min(all.length-1,i))];if(v!==start){start=v;buzz(8);draw()}};
+/* Moving the start leaves the end where it is, unless the stay would become too short or too long. */
+const setStart=(i,end=+endAt())=>{if(!later)return;const all=slots(kind,day),v=all[Math.max(0,Math.min(all.length-1,i))];if(v!==start){start=v;len=Math.max(LEAST,Math.min(longest(kind,new Date(v)),(end-v)/MIN));buzz(8);draw()}};
 const startIndex=()=>slots(kind,day).indexOf(start);
 $('less').onclick=()=>setLen(len-STEP); $('more').onclick=()=>setLen(len+STEP);
 $('s-less').onclick=()=>setStart(startIndex()-1); $('s-more').onclick=()=>setStart(startIndex()+1);
@@ -696,7 +697,7 @@ $('clock').onpointerdown=e=>{
   const which=later&&far(t.a)<far(t.b)&&far(t.a)<=40?'start':'end'; let at=which==='start'?t.a:t.b;
   /* a press on the open part of the ring brings the end there, and the drag carries on */
   if(far(at)>40){const m=((p.m-t.a)%720+720)%720; if(t.a+m>t.hi) return; at=t.a+m; setLen(Math.round(m/STEP)*STEP)}
-  drag={which,last:p.m,raw:at,t}; try{$('clock').setPointerCapture(e.pointerId)}catch{}
+  drag={which,last:p.m,raw:at,t,end:+endAt()}; try{$('clock').setPointerCapture(e.pointerId)}catch{}
 };
 $('clock').onpointermove=e=>{
   if(!drag) return; const p=pointer(e), {which}=drag; drag.raw+=near(p.m,drag.last); drag.last=p.m;
@@ -705,7 +706,8 @@ $('clock').onpointermove=e=>{
     const t=clockTarget(), b=Math.max(t.a+LEAST,Math.min(t.hi,drag.raw)); setLen(Math.round((b-t.a)/STEP)*STEP); paintClock({...clockTarget(),b});
   }else{
     const all=slots(kind,day), first=drag.t.a-(drag.first??=startIndex())*STEP, a=Math.max(first,Math.min(first+(all.length-1)*STEP,drag.raw));
-    setStart(Math.round((a-first)/STEP)); const t=clockTarget(); paintClock({...t,a,b:a+Math.min(len,t.hi-a),...(kind==='ev'?{lo:a,hi:a+t.hi-t.a}:{})});
+    setStart(Math.round((a-first)/STEP),drag.end); const t=clockTarget(), most=kind==='ev'?a+t.hi-t.a:t.hi;
+    paintClock({...t,a,b:Math.max(a+LEAST,Math.min(most,drag.t.b)),...(kind==='ev'?{lo:a,hi:most}:{})});
   }
 };
 $('clock').onpointerup=$('clock').onpointercancel=()=>{if(drag){drag=null;draw()}};
